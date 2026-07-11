@@ -99,6 +99,48 @@ class RejectingSuspendAudioContext extends FakeAudioContext {
   }
 }
 
+class QueuedSuspendEventAudioContext extends FakeAudioContext {
+  private deferredResume:
+    | { readonly promise: Promise<void>; readonly resolve: () => void }
+    | undefined;
+
+  deferNextResume(): void {
+    let resolveResume!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      resolveResume = resolve;
+    });
+    this.deferredResume = { promise, resolve: resolveResume };
+  }
+
+  override resume(): Promise<void> {
+    const deferredResume = this.deferredResume;
+
+    if (deferredResume === undefined) {
+      return super.resume();
+    }
+
+    void super.resume();
+    this.state = 'suspended';
+
+    return deferredResume.promise.then(() => {
+      this.deferredResume = undefined;
+      this.state = 'running';
+    });
+  }
+
+  resolveResume(): void {
+    this.deferredResume?.resolve();
+  }
+}
+
+class ListenerRegistrationFailureContext extends FakeAudioContext {
+  readonly registrationError = new Error('State listener registration failed.');
+
+  override onStateChange(): () => void {
+    throw this.registrationError;
+  }
+}
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -134,6 +176,36 @@ describe('createResonanceEngine', () => {
       { state: 'starting' },
       { state: 'playing' },
     ]);
+  });
+
+  it('keeps play inert while an audio lifecycle is already active', async () => {
+    vi.useFakeTimers();
+    const context = new FakeAudioContext(0, 'running');
+    const contextFactory = vi.fn(() => context);
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory,
+      onTransition: transitions,
+    });
+    await engine.play(SCORE);
+    const transitionCount = transitions.mock.calls.length;
+
+    const repeatedPlay = engine.play(SCORE);
+
+    expect(engine.state).toBe('playing');
+    expect(contextFactory).toHaveBeenCalledOnce();
+    expect(context.createdNodes).toHaveLength(21);
+    expect(transitions).toHaveBeenCalledTimes(transitionCount);
+
+    await repeatedPlay;
+    await vi.advanceTimersByTimeAsync(7_000);
+
+    expect(context.createdNodes).toHaveLength(21);
+    expect(engine.state).toBe('idle');
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'idle',
+      reason: 'completed',
+    });
   });
 
   it('disconnects, suspends, and completes once after seven seconds', async () => {
@@ -345,6 +417,46 @@ describe('createResonanceEngine', () => {
     ]);
   });
 
+  it('distinguishes delayed self-suspension from later external suspension', async () => {
+    const context = new QueuedSuspendEventAudioContext(0, 'running');
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory: () => context,
+      onTransition: transitions,
+    });
+    await engine.play(SCORE);
+    await engine.setDocumentHidden(true);
+    await engine.setDocumentHidden(false);
+    context.deferNextResume();
+
+    const replay = engine.play(SCORE);
+    context.emitStateChange('suspended');
+
+    expect(engine.state).toBe('starting');
+    expect(
+      transitions.mock.calls.some(
+        ([transition]) =>
+          transition.state === 'idle' && transition.reason === 'interrupted',
+      ),
+    ).toBe(false);
+
+    context.resolveResume();
+    await replay;
+    expect(engine.state).toBe('playing');
+
+    await engine.setDocumentHidden(true);
+    await engine.setDocumentHidden(false);
+    await engine.play(SCORE);
+    context.emitStateChange('running');
+    context.emitStateChange('suspended');
+
+    expect(engine.state).toBe('idle');
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'idle',
+      reason: 'interrupted',
+    });
+  });
+
   it('retains and explicitly reuses a context after persisted pagehide', async () => {
     const context = new FakeAudioContext(0, 'suspended');
     const contextFactory = vi.fn(() => context);
@@ -439,6 +551,39 @@ describe('createResonanceEngine', () => {
       state: 'idle',
       reason: 'field-change',
     });
+  });
+
+  it('discards a context whose state listener cannot be registered', async () => {
+    const failedContext = new ListenerRegistrationFailureContext(
+      0,
+      'suspended',
+    );
+    const freshContext = new FakeAudioContext(0, 'running');
+    const contexts = [failedContext, freshContext];
+    const contextFactory = vi.fn(() => contexts.shift()!);
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory,
+      onTransition: transitions,
+    });
+
+    await expect(engine.play(SCORE)).resolves.toBeUndefined();
+
+    expect(engine.state).toBe('failed');
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'failed',
+      phase: 'construct',
+      error: failedContext.registrationError,
+    });
+    expect(
+      failedContext.lifecycleCalls.map(({ operation }) => operation),
+    ).toEqual(['close']);
+
+    await engine.play(SCORE);
+
+    expect(contextFactory).toHaveBeenCalledTimes(2);
+    expect(freshContext.oscillators).toHaveLength(5);
+    expect(engine.state).toBe('playing');
   });
 
   it('contains resume rejection, discards that context, and retries fresh', async () => {
@@ -672,6 +817,7 @@ describe('createResonanceEngine', () => {
 
     vi.advanceTimersByTime(7_000);
     await Promise.resolve();
+    await engine.stop('field-change');
     await engine.play(SCORE);
     context.resolveSuspend();
     await Promise.resolve();

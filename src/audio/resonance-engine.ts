@@ -68,7 +68,12 @@ class DefaultResonanceEngine implements ResonanceEngine {
   }
 
   async play(score: ResonanceScore): Promise<void> {
-    if (this.currentState === 'disposed') {
+    if (
+      this.currentState === 'disposed' ||
+      this.currentState === 'starting' ||
+      this.currentState === 'playing' ||
+      this.currentState === 'stopping'
+    ) {
       return;
     }
 
@@ -76,6 +81,7 @@ class DefaultResonanceEngine implements ResonanceEngine {
     this.emit({ state: 'starting' });
 
     let context: AudioContextLike;
+    let unownedContext: AudioContextLike | undefined;
 
     try {
       if (this.context?.state === 'closed') {
@@ -84,12 +90,23 @@ class DefaultResonanceEngine implements ResonanceEngine {
 
       context = this.context ?? this.options.contextFactory();
       if (context !== this.context) {
-        this.context = context;
-        this.removeContextStateListener = context.onStateChange(() => {
+        unownedContext = context;
+        const removeStateListener = context.onStateChange(() => {
           this.handleContextStateChange(context);
         });
+        this.context = context;
+        this.removeContextStateListener = removeStateListener;
+        unownedContext = undefined;
       }
     } catch (error) {
+      if (unownedContext !== undefined) {
+        try {
+          await unownedContext.close();
+        } catch {
+          // Preserve and report the listener-registration failure.
+        }
+      }
+
       if (generation === this.generation) {
         this.emit({ state: 'failed', phase: 'construct', error });
       }
@@ -97,7 +114,6 @@ class DefaultResonanceEngine implements ResonanceEngine {
       return;
     }
 
-    this.expectedSuspensions.delete(context);
     this.interruptedContexts.delete(context);
 
     let resume: Promise<void>;
@@ -489,6 +505,7 @@ class DefaultResonanceEngine implements ResonanceEngine {
     const contextState = context.state;
 
     if (contextState === 'running') {
+      this.expectedSuspensions.delete(context);
       return;
     }
 
