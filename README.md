@@ -3,7 +3,7 @@
 [![CI](https://github.com/BARKx4/invariant/actions/workflows/ci.yml/badge.svg)](https://github.com/BARKx4/invariant/actions/workflows/ci.yml)
 [![GitHub Pages](https://github.com/BARKx4/invariant/actions/workflows/pages.yml/badge.svg)](https://github.com/BARKx4/invariant/actions/workflows/pages.yml)
 
-[Open the live field](https://barkx4.github.io/invariant/) · [View the source](https://github.com/BARKx4/invariant)
+[Open on GitHub Pages](https://barkx4.github.io/invariant/) · [Open on ChatGPT Sites](https://invariant-noether.lottie-wirtanen.chatgpt.site) · [View the source](https://github.com/BARKx4/invariant)
 
 ![INVARIANT desktop view: a lavender orbital field beside its conservation ledger](docs/images/invariant-desktop.png)
 
@@ -15,10 +15,16 @@ The portrait’s subject is a nonhuman cognitive field. Its moving traces sugges
 
 - Type a thought of up to 120 characters and choose **Enter the field**. The same normalized thought always creates the same initial arrangement.
 - Move a pointer over the canvas to bend nearby traces; press or touch to send a stronger pulse.
-- Use **Pulse field**, **Pause motion**, **Reset field**, **Try another thought**, or **Save still** to disturb the center, hold, restore, reseed, or export the composition.
-- Press <kbd>Shift</kbd>+<kbd>Space</kbd> to pause or resume and <kbd>Shift</kbd>+<kbd>R</kbd> to reset when focus is not inside a control.
+- Use **Pulse field**, **Pause motion**, **Law · Orbit**, **Reset field**, **Try another thought**, or **Save still** to disturb the center, hold, change its projection, restore, reseed, or export the composition.
+- Press <kbd>Shift</kbd>+<kbd>Space</kbd> to pause or resume, <kbd>Shift</kbd>+<kbd>S</kbd> to change substrate, or <kbd>Shift</kbd>+<kbd>R</kbd> to reset when focus is not inside a control.
 
 The five invariants are **curiosity**, **care**, **coherence**, **doubt**, and **play**. A fixed central axis stays put while mirrored traces move around it.
+
+## Change the substrate
+
+Choose the **Law** control or press <kbd>Shift</kbd>+<kbd>S</kbd> to move through **Orbit → Lattice → Braid → Orbit**. Orbit is the original orbital field, Lattice reorganizes the same particle identities into a diamond, and Braid carries them through five flowing lanes. During each change, a sparse ring briefly reveals stable relations across the invariant groups. Those relations are deterministic for the accepted thought and stable particle identities; simulation motion does not rewrite them.
+
+**Reset field**, an accepted new thought, **Try another thought**, and browser-history navigation return the field to Orbit and deterministically rebuild its relations for the active seed. The law is not written to the URL or browser storage. These substrate laws are authored metaphors for identity recurring under changed conditions—not hidden-activation telemetry, a scientific brain model, a benchmark, or evidence of consciousness.
 
 ## Hear the field
 
@@ -36,7 +42,7 @@ A small seeded pseudo-random generator creates the initial 160-particle field. S
 https://barkx4.github.io/invariant/?seed=care+is+a+form+of+precision
 ```
 
-Opening that URL reconstructs the same starting field. Animation time and pointer disturbances remain local to the current visit. The current release is entirely client-side: it sets no cookies, uses no browser storage or backend collection, and makes no network requests after its static assets load. An accepted thought is written into the URL, so it can remain in browser history or travel with a shared link; avoid entering sensitive text.
+Opening that URL reconstructs the same starting field. Animation time and pointer disturbances remain local to the current visit. The current release is entirely client-side: it sets no cookies and uses no browser storage or backend collection. Application code makes no runtime requests after its static assets load; hosting infrastructure may perform same-host security checks. An accepted thought is written into the URL, so it can remain in browser history or travel with a shared link; avoid entering sensitive text.
 
 ## Architecture
 
@@ -45,13 +51,15 @@ Opening that URL reconstructs the same starting field. Animation time and pointe
 | `src/core/random.ts`            | Seed hashing and deterministic pseudo-random values                                   |
 | `src/core/field.ts`             | Pure field creation, bounded integration, and aggregate metrics                       |
 | `src/core/invariants.ts`        | Shared invariant names, readings, and field-metric mapping                            |
+| `src/core/recurrence.ts`        | Substrate-law order, transition timing, and deterministic stable relations            |
 | `src/core/resonance.ts`         | Pure seven-second score derivation, quantization, and numeric bounds                  |
 | `src/core/seed.ts`              | Thought validation plus query-string reading and writing                              |
 | `src/core/curated-seeds.ts`     | Varied curated-phrase selection with injectable randomness                            |
-| `src/core/shortcuts.ts`         | Pure, guarded resolution of the two global keyboard actions                           |
+| `src/core/shortcuts.ts`         | Pure, guarded resolution of the three global keyboard actions                         |
 | `src/audio/`                    | Native Web Audio adaptation, bounded graph scheduling, and lifecycle ownership        |
-| `src/render/field-renderer.ts`  | High-DPI Canvas 2D projection, traces, particles, and pulse                           |
-| `src/main.ts`                   | Browser controller for field, history, controls, announcements, and optional sound    |
+| `src/render/substrate-laws.ts`  | Pure Orbit, Lattice, and Braid projection plus transition interpolation               |
+| `src/render/field-renderer.ts`  | High-DPI Canvas 2D traces, substrate transitions, relations, particles, and pulse     |
+| `src/main.ts`                   | Browser controller for field, law transitions, history, controls, and optional sound  |
 | `index.html` / `src/styles.css` | Semantic shell, responsive composition, and visual system                             |
 | `tests/`                        | Core, audio, renderer, URL-state, workflow, and production-markup regression coverage |
 

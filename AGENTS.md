@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-`index.html` is the browser shell and `src/main.ts` the controller. Keep deterministic, DOM-free field, invariant, seed, and score logic in `src/core/`, Canvas projection in `src/render/`, and Web Audio scheduling and lifecycle ownership in `src/audio/`; sound must never drive visual state. Keep presentation rules in `src/styles.css` and mirror source domains under `tests/`. Put the Sites Worker in `worker/`, build plugins in `build/`, artifact verifiers in `scripts/`, and hosting metadata in `.openai/`. Static files belong in `public/`, images in `docs/images/`, notes in `docs/`, and workflows in `.github/workflows/`. Generated builds, dependencies, and browser evidence under `output/` stay untracked.
+`index.html` is the shell; `src/main.ts` owns browser coordination. Put deterministic DOM-free logic in `src/core/`, Canvas work in `src/render/`, and Web Audio in `src/audio/`; sound never drives visuals. `src/core/recurrence.ts` owns law order, timing, and stable relations; `src/render/substrate-laws.ts` owns pure projection and interpolation. Substrates affect rendering only—not simulation, pointer physics, seed/URL state, or sound. `src/core/shortcuts.ts` keeps guarded Shift+Space, Shift+S, and Shift+R actions for motion, substrate, and reset. Use `src/styles.css` and `tests/` for styling and mirrored tests; `worker/`, `build/`, `scripts/`, and `.openai/` for Sites; `public/`, `docs/`, and `.github/workflows/` for assets, documentation, and workflows. Keep builds, dependencies, and `output/` evidence untracked.
 
 ## Build, Test, and Development Commands
 
@@ -23,7 +23,7 @@ Use `npm run format` before committing and `npm run format:check` for a non-muta
 
 ## Coding and Testing Conventions
 
-Prettier is authoritative for formatting. Use focused modules, explicit exported interfaces, `kebab-case` filenames, `PascalCase` exported types, and `camelCase` functions and variables. Preserve boundaries between pure field/score logic, rendering, audio infrastructure, and browser coordination.
+Prettier is authoritative for formatting. Use focused modules, explicit exported interfaces, `kebab-case` filenames, `PascalCase` exported types, and `camelCase` functions and variables. Preserve these core, projection/rendering, audio, and controller boundaries.
 
 Add tests with every behavior change. Bug fixes require a regression test. Cover deterministic success paths, boundaries, invalid input, numerical safety, production markup, and expected failures. Keep tests independent of wall-clock timing where possible.
 
