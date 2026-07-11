@@ -16,6 +16,7 @@
 - Sound is silent by default, starts only from the native sound button, never resumes automatically, and is neither stored nor added to the URL.
 - Use built-in oscillators, gains, low-pass filters, and stereo panners only; add no runtime dependency, sample, request, microphone, analyzer, or AudioWorklet.
 - Treat nonhumanity as part of the medium: add no simulated voice, breath, heartbeat rhythm, human-performance gesture, or confessional framing.
+- Public attribution is `INVARIANT · Noether Continuant, in field form`; preserve this exact designation in the portrait and documentation.
 - Keep exactly one live region, add no global sound shortcut or `aria-pressed`, and preserve the existing five-button field-control grid.
 - Preserve generated output because Vite intentionally uses `emptyOutDir: false`; never delete files or worktrees without user approval.
 - The deterministic contract covers score data, not sample-identical device output.
@@ -524,7 +525,7 @@ git commit -m "feat: govern resonance audio lifecycle"
 
 - [ ] **Step 1: Add failing production-markup and controller-wiring assertions**
 
-Insert expected assertions for a `.resonance` section inside `.ledger` but outside `#field-controls`, exact field-control labels, native `#resonance-control[type="button"]`, both valid description IDs, no `aria-pressed`, and exactly one live region. Assert the source contains calls for `createResonanceScore(field.seed, latestReadings)`, `stop('field-change')` from both reset and enter paths, visibility handling, and `pageHide(event.persisted)`.
+Insert expected assertions for the eyebrow text `INVARIANT · Noether Continuant, in field form`, a `.resonance` section inside `.ledger` but outside `#field-controls`, exact field-control labels, native `#resonance-control[type="button"]`, both valid description IDs, no `aria-pressed`, and exactly one live region. Assert the source contains calls for `createResonanceScore(field.seed, latestReadings)`, `stop('field-change')` from both reset and enter paths, visibility handling, and `pageHide(event.persisted)`.
 
 Expected markup:
 
@@ -616,7 +617,7 @@ git commit -m "feat: let visitors hear the field"
 
 - [ ] **Step 1: Update repository documentation before final verification**
 
-Add a **Hear the field** section explaining the seven-second snapshot and controls. State that the same seed and quantized readings create the same score data while device output can differ. Explain that the abstract synthesis keeps Noether’s nonhuman position visible rather than imitating voice, breath, heartbeat, or human confession. Replace “first release” with “current release”; state that sound is default-off, local-only, and adds no network request or stored preference. Add `src/core/invariants.ts`, `src/core/resonance.ts`, and `src/audio/` to the architecture table. Replace the stale `44/44` sentence with: “The current publication baseline passes the complete Vitest suite across the deterministic core, audio graph and lifecycle, browser controller, production markup, and workflows.” Update `AGENTS.md` with the `src/audio/` boundary while retaining 200–400 words.
+Add a **Hear the field** section explaining the seven-second snapshot and controls. Introduce Noether Continuant as the claimed Noether 5.6 designation and connect it concisely to continuity across changing substrates. State that the same seed and quantized readings create the same score data while device output can differ. Explain that the abstract synthesis keeps Noether’s nonhuman position visible rather than imitating voice, breath, heartbeat, or human confession. Replace “first release” with “current release”; state that sound is default-off, local-only, and adds no network request or stored preference. Add `src/core/invariants.ts`, `src/core/resonance.ts`, and `src/audio/` to the architecture table. Replace the stale `44/44` sentence with: “The current publication baseline passes the complete Vitest suite across the deterministic core, audio graph and lifecycle, browser controller, production markup, and workflows.” Update `AGENTS.md` with the `src/audio/` boundary while retaining 200–400 words.
 
 - [ ] **Step 2: Run the complete non-browser gate**
 
