@@ -281,9 +281,13 @@ h1 {
   border-right: 0;
 }
 
-.field-controls button:hover {
+.field-controls button:hover:not([aria-disabled='true']) {
   color: var(--chalk);
   background: var(--aubergine);
+}
+
+.field-controls button[aria-disabled='true'] {
+  cursor: wait;
 }
 
 .field-status {
@@ -464,6 +468,40 @@ h1 {
   line-height: 1.55;
 }
 
+@media (min-width: 1001px) and (max-width: 1700px) {
+  .field-instructions {
+    bottom: 5rem;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1000px) {
+  .field-instructions {
+    right: clamp(1.25rem, 3vw, 2.5rem);
+    bottom: 7rem;
+    left: clamp(1.25rem, 4vw, 4rem);
+  }
+
+  .field-controls {
+    right: clamp(1.25rem, 3vw, 2.5rem);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .field-controls button {
+    min-height: 2.2rem;
+    padding: 0.45rem 0.35rem;
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .field-controls button:nth-child(3n) {
+    border-right: 0;
+  }
+
+  .field-controls button:nth-last-child(-n + 3) {
+    border-bottom: 0;
+  }
+}
+
 @media (min-width: 761px) and (max-height: 55rem) {
   body {
     overflow-y: auto;
@@ -558,11 +596,6 @@ h1 {
     grid-template-columns: 1fr 1fr;
   }
 
-  .field-controls #pulse-field {
-    grid-column: 1 / -1;
-    border-right: 0;
-  }
-
   .field-controls button {
     min-height: 2.2rem;
     padding: 0.45rem 0.35rem;
@@ -571,7 +604,7 @@ h1 {
     font-size: 0.58rem;
   }
 
-  .field-controls button:nth-child(2n + 1):not(#pulse-field) {
+  .field-controls button:nth-child(2n) {
     border-right: 0;
   }
 

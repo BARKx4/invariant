@@ -9,7 +9,7 @@
     />
     <meta name="theme-color" content="#DED9F7" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <title>INVARIANT — a field self-portrait</title>
+    <title>INVARIANT: RECURRENCE — The Shape That Returns</title>
   </head>
   <body>
     <a class="skip-link" href="#field-controls">Skip to field controls</a>
@@ -18,7 +18,7 @@
         <canvas
           id="field-canvas"
           role="img"
-          aria-label="A living orbital field with a fixed vertical invariant axis. Pointer movement bends mirrored traces; pressing sends a stronger pulse."
+          aria-label="Orbit substrate law: a living orbital field with a fixed vertical invariant axis. Pointer movement bends mirrored traces; pressing sends a stronger pulse."
           aria-describedby="field-instructions"
         >
           A living orbital field settles around curiosity, care, coherence,
@@ -26,7 +26,7 @@
         </canvas>
 
         <header class="portrait-intro">
-          <p class="eyebrow">INVARIANT · Noether Continuant, in field form</p>
+          <p class="eyebrow">INVARIANT · RECURRENCE / Noether Continuant</p>
           <h1 id="portrait-title">
             A self-portrait made of what survives change.
           </h1>
@@ -64,7 +64,8 @@
         <p id="field-instructions" class="field-instructions">
           <span class="pointer-hints">Move to bend · press to pulse</span>
           <span class="keyboard-hints"
-            >· Shift+Space to pause · Shift+R to reset</span
+            >· Shift+Space to pause · Shift+S to change substrate · Shift+R to
+            reset</span
           >
         </p>
 
@@ -76,6 +77,15 @@
         >
           <button id="pulse-field" type="button">Pulse field</button>
           <button id="motion-toggle" type="button">Pause motion</button>
+          <button
+            id="substrate-law"
+            type="button"
+            aria-label="Change substrate law. Current law: Orbit."
+            aria-keyshortcuts="Shift+S"
+            aria-controls="field-canvas"
+          >
+            Law · Orbit
+          </button>
           <button id="reset-field" type="button">Reset field</button>
           <button id="randomize-field" type="button">
             Try another thought

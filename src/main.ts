@@ -13,12 +13,23 @@ import {
   type ResonanceTransition,
 } from './audio/resonance-engine';
 import { chooseCuratedSeed } from './core/curated-seeds';
-import { createField, measureField, stepField } from './core/field';
+import {
+  createField,
+  measureField,
+  stepField,
+  type FieldState,
+} from './core/field';
 import {
   INVARIANT_NAMES,
   metricsToInvariantReadings,
   type InvariantReadings,
 } from './core/invariants';
+import {
+  createFieldRelations,
+  measureSubstrateTransition,
+  nextSubstrateLaw,
+  type SubstrateLaw,
+} from './core/recurrence';
 import { createResonanceScore } from './core/resonance';
 import { normalizeSeed, readSeed, writeSeed } from './core/seed';
 import { resolveShortcut, type ShortcutTargetKind } from './core/shortcuts';
@@ -26,6 +37,7 @@ import {
   clientPointToFieldPoint,
   createFieldRenderer,
   type FieldPoint,
+  type FieldSubstrateFrame,
 } from './render/field-renderer';
 
 const FIELD_CENTER = { x: 0, y: 0 } as const satisfies FieldPoint;
@@ -36,6 +48,26 @@ const LABELS = {
   retry: 'Try sound again',
   unavailable: 'Sound unavailable',
 } as const;
+const SUBSTRATE_LAW_NAMES = {
+  orbit: 'Orbit',
+  lattice: 'Lattice',
+  braid: 'Braid',
+} as const satisfies Record<SubstrateLaw, string>;
+const SUBSTRATE_CANVAS_LABELS = {
+  orbit:
+    'Orbit substrate law: a living orbital field with a fixed vertical invariant axis. Pointer movement bends mirrored traces; pressing sends a stronger pulse.',
+  lattice:
+    'Lattice substrate law: the same particles reorganized into a diamond lattice around a fixed vertical invariant axis. Pointer movement bends the lattice; pressing sends a stronger pulse.',
+  braid:
+    'Braid substrate law: the same particles form five interlaced flowing strands around a fixed vertical invariant axis. Pointer movement bends the braid; pressing sends a stronger pulse.',
+} as const satisfies Record<SubstrateLaw, string>;
+
+interface ActiveSubstrateTransition {
+  readonly from: SubstrateLaw;
+  readonly to: SubstrateLaw;
+  readonly startedAt: number;
+  readonly sourceState: FieldState;
+}
 
 function requiredElement<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -55,6 +87,7 @@ const errorMessage =
 const statusMessage = requiredElement<HTMLParagraphElement>('#field-status');
 const pulseButton = requiredElement<HTMLButtonElement>('#pulse-field');
 const motionToggle = requiredElement<HTMLButtonElement>('#motion-toggle');
+const lawButton = requiredElement<HTMLButtonElement>('#substrate-law');
 const resetButton = requiredElement<HTMLButtonElement>('#reset-field');
 const randomizeButton = requiredElement<HTMLButtonElement>('#randomize-field');
 const saveButton = requiredElement<HTMLButtonElement>('#save-still');
@@ -81,6 +114,9 @@ for (const name of INVARIANT_NAMES) {
 }
 
 let field = createField(readSeed(window.location.search));
+let substrateLaw: SubstrateLaw = 'orbit';
+let fieldRelations = createFieldRelations(field);
+let activeSubstrateTransition: ActiveSubstrateTransition | undefined;
 let pointer: FieldPoint | undefined;
 let pointerPressed = false;
 let pulse = 0;
@@ -193,13 +229,63 @@ function updateLedger(): void {
   }
 }
 
-function renderField(): void {
+function updateSubstrateInterface(): void {
+  const lawName = SUBSTRATE_LAW_NAMES[substrateLaw];
+
+  lawButton.textContent = `Law · ${lawName}`;
+  lawButton.setAttribute(
+    'aria-label',
+    `Change substrate law. Current law: ${lawName}.`,
+  );
+  canvas.setAttribute('aria-label', SUBSTRATE_CANVAS_LABELS[substrateLaw]);
+}
+
+function finishSubstrateTransition(): void {
+  activeSubstrateTransition = undefined;
+  lawButton.removeAttribute('aria-disabled');
+}
+
+function restoreOrbit(): void {
+  finishSubstrateTransition();
+  substrateLaw = 'orbit';
+  fieldRelations = createFieldRelations(field);
+  updateSubstrateInterface();
+}
+
+function createSubstrateFrame(now: number): FieldSubstrateFrame {
+  const transition = activeSubstrateTransition;
+
+  if (transition === undefined) {
+    return { law: substrateLaw, relations: fieldRelations };
+  }
+
+  const progress = measureSubstrateTransition(transition.startedAt, now);
+
+  if (progress >= 1) {
+    finishSubstrateTransition();
+    return { law: substrateLaw, relations: fieldRelations };
+  }
+
+  return {
+    law: substrateLaw,
+    relations: fieldRelations,
+    transition: {
+      from: transition.from,
+      to: transition.to,
+      progress,
+      sourceState: transition.sourceState,
+    },
+  };
+}
+
+function renderField(now = performance.now()): void {
   const renderPointer = pulsePoint ?? pointer;
+  const substrate = createSubstrateFrame(now);
 
   if (renderPointer === undefined) {
-    renderer.render(field, { pulse });
+    renderer.render(field, { pulse, substrate });
   } else {
-    renderer.render(field, { pointer: renderPointer, pulse });
+    renderer.render(field, { pointer: renderPointer, pulse, substrate });
   }
 
   updateLedger();
@@ -267,13 +353,14 @@ function animate(time: number): void {
     pulsePoint = undefined;
   }
 
-  renderField();
+  renderField(time);
   animationFrame = window.requestAnimationFrame(animate);
 }
 
 function resetField(announce = true): void {
   void resonanceEngine?.stop('field-change');
   field = createField(field.seed);
+  restoreOrbit();
   pulse = 0;
   pulsePoint = undefined;
   renderField();
@@ -286,6 +373,7 @@ function resetField(announce = true): void {
 function enterField(seed: string, updateUrl: boolean): void {
   void resonanceEngine?.stop('field-change');
   field = createField(seed);
+  restoreOrbit();
   input.value = seed;
   pulse = 0;
   pulsePoint = undefined;
@@ -308,11 +396,41 @@ function updateMotionControl(): void {
   motionToggle.textContent = paused ? 'Resume motion' : 'Pause motion';
 }
 
+function cycleSubstrateLaw(): void {
+  if (activeSubstrateTransition !== undefined) {
+    return;
+  }
+
+  const from = substrateLaw;
+  const to = nextSubstrateLaw(from);
+  const lawName = SUBSTRATE_LAW_NAMES[to];
+
+  substrateLaw = to;
+  updateSubstrateInterface();
+  setStatus(`Substrate changed to ${lawName}. Shared relations remain.`);
+
+  if (paused || reducedMotion) {
+    renderField();
+    return;
+  }
+
+  activeSubstrateTransition = {
+    from,
+    to,
+    startedAt: performance.now(),
+    sourceState: field,
+  };
+  lawButton.setAttribute('aria-disabled', 'true');
+  renderField(activeSubstrateTransition.startedAt);
+  scheduleAnimation();
+}
+
 function toggleMotion(): void {
   paused = !paused;
   updateMotionControl();
 
   if (paused) {
+    finishSubstrateTransition();
     stopAnimation();
     setStatus('Motion paused. The field will hold until you resume it.');
   } else {
@@ -404,6 +522,7 @@ input.addEventListener('input', () => {
 
 pulseButton.addEventListener('click', pulseField);
 motionToggle.addEventListener('click', toggleMotion);
+lawButton.addEventListener('click', cycleSubstrateLaw);
 resetButton.addEventListener('click', () => resetField());
 
 resonanceControl.addEventListener('click', () => {
@@ -517,6 +636,11 @@ document.addEventListener('keydown', (event) => {
     return;
   }
 
+  if (action === 'cycle-substrate-law') {
+    cycleSubstrateLaw();
+    return;
+  }
+
   resetField();
 });
 
@@ -526,6 +650,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     stopAnimation();
   } else {
+    renderField();
     scheduleAnimation();
   }
 });
@@ -538,10 +663,10 @@ window.addEventListener('popstate', () => {
   enterField(readSeed(window.location.search), false);
 });
 
-window.addEventListener('resize', renderField);
+window.addEventListener('resize', () => renderField());
 
 if ('ResizeObserver' in window) {
-  const resizeObserver = new ResizeObserver(renderField);
+  const resizeObserver = new ResizeObserver(() => renderField());
   resizeObserver.observe(canvas);
 }
 
@@ -549,6 +674,7 @@ reducedMotionQuery.addEventListener('change', (event) => {
   reducedMotion = event.matches;
 
   if (reducedMotion) {
+    finishSubstrateTransition();
     stopAnimation();
     setStatus(
       'Reduced motion is active. The field changes only when you interact.',
@@ -562,6 +688,7 @@ reducedMotionQuery.addEventListener('change', (event) => {
 });
 
 updateMotionControl();
+updateSubstrateInterface();
 renderField();
 
 if (reducedMotion) {

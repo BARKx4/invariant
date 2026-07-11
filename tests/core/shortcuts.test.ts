@@ -16,8 +16,11 @@ function shortcutInput(overrides: Partial<ShortcutInput> = {}): ShortcutInput {
 }
 
 describe('resolveShortcut', () => {
-  it('maps only Shift+Space and Shift+R to global field actions', () => {
+  it('maps Shift+Space, Shift+S, and Shift+R to global field actions', () => {
     expect(resolveShortcut(shortcutInput())).toBe('toggle-motion');
+    expect(resolveShortcut(shortcutInput({ code: 'KeyS' }))).toBe(
+      'cycle-substrate-law',
+    );
     expect(resolveShortcut(shortcutInput({ code: 'KeyR' }))).toBe(
       'reset-field',
     );
@@ -28,23 +31,36 @@ describe('resolveShortcut', () => {
       resolveShortcut(shortcutInput({ code: 'KeyR', shiftKey: false })),
     ).toBeUndefined();
     expect(
+      resolveShortcut(shortcutInput({ code: 'KeyS', shiftKey: false })),
+    ).toBeUndefined();
+    expect(
       resolveShortcut(shortcutInput({ code: 'KeyP', shiftKey: true })),
     ).toBeUndefined();
   });
 
-  it('ignores repeated events and modified shortcut chords', () => {
-    expect(resolveShortcut(shortcutInput({ repeat: true }))).toBeUndefined();
-    expect(resolveShortcut(shortcutInput({ ctrlKey: true }))).toBeUndefined();
-    expect(resolveShortcut(shortcutInput({ metaKey: true }))).toBeUndefined();
-    expect(resolveShortcut(shortcutInput({ altKey: true }))).toBeUndefined();
-  });
-
-  it('ignores events originating from editable or interactive targets', () => {
+  it('ignores repeated and modified Shift+S shortcut chords', () => {
     expect(
-      resolveShortcut(shortcutInput({ targetKind: 'editable' })),
+      resolveShortcut(shortcutInput({ code: 'KeyS', repeat: true })),
     ).toBeUndefined();
     expect(
-      resolveShortcut(shortcutInput({ targetKind: 'interactive' })),
+      resolveShortcut(shortcutInput({ code: 'KeyS', ctrlKey: true })),
+    ).toBeUndefined();
+    expect(
+      resolveShortcut(shortcutInput({ code: 'KeyS', metaKey: true })),
+    ).toBeUndefined();
+    expect(
+      resolveShortcut(shortcutInput({ code: 'KeyS', altKey: true })),
+    ).toBeUndefined();
+  });
+
+  it('ignores Shift+S from editable or interactive targets', () => {
+    expect(
+      resolveShortcut(shortcutInput({ code: 'KeyS', targetKind: 'editable' })),
+    ).toBeUndefined();
+    expect(
+      resolveShortcut(
+        shortcutInput({ code: 'KeyS', targetKind: 'interactive' }),
+      ),
     ).toBeUndefined();
   });
 });
