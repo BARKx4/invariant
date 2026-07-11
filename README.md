@@ -80,7 +80,7 @@ npm run check
 
 The publication baseline passes **44/44 Vitest tests** across eight test files, along with zero-warning ESLint, strict TypeScript validation, and a warning-free Vite production build.
 
-Manual headed Playwright CLI evidence—not an automated CI E2E suite—covered 1440 × 1000 desktop and 360 × 800 mobile layouts. It confirmed no mobile horizontal overflow; zero console errors or warnings; local-only runtime requests; validation and URL updates; pause state and visible focus; a stable reduced-motion field that still responds to direct input; and a successful PNG save. The controller will recapture the curated screenshots after final-review interaction checks for the centered pulse and shifted shortcuts.
+Manual headed Playwright CLI evidence—not an automated CI E2E suite—covered 1440 × 1000 desktop and 360 × 800 mobile layouts. It confirmed no horizontal overflow; zero console errors or warnings; local-only runtime requests; validation, URL updates, PNG save, and reduced-motion behavior; one discrete live region with non-live ledger readings; keyboard-operable pulse and Shift shortcuts; action-label motion semantics; 10.90:1 small-text contrast; a two-tone focus ring; paused-state preservation; and the final five-button mobile layout.
 
 ## License
 
