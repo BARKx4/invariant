@@ -60,14 +60,17 @@ export function createFieldRelations(
     JSON.stringify(['recurrence-relations-v1', state.seed]),
   );
   const groups = Array.from({ length: 5 }, () => [] as number[]);
+  const seenParticleIds = new Set<number>();
 
   for (const particle of state.particles) {
     if (
       isValidParticleId(particle.id) &&
       Number.isInteger(particle.invariant) &&
       particle.invariant >= 0 &&
-      particle.invariant < groups.length
+      particle.invariant < groups.length &&
+      !seenParticleIds.has(particle.id)
     ) {
+      seenParticleIds.add(particle.id);
       groups[particle.invariant]?.push(particle.id);
     }
   }

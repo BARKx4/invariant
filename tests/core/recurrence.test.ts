@@ -130,6 +130,26 @@ describe('recurrence model', () => {
     ]);
   });
 
+  it('uses the first valid occurrence of a particle ID only once', () => {
+    const fixture = createField('duplicate relation nodes', 2);
+    const first = fixture.particles[0] as FieldParticle;
+    const second = fixture.particles[1] as FieldParticle;
+    const relations = createFieldRelations({
+      seed: fixture.seed,
+      particles: [
+        { ...first, invariant: 4 },
+        { ...first, invariant: 0 },
+        { ...second, invariant: 1 },
+      ],
+    });
+
+    expect(relations).toEqual([{ sourceId: 1, targetId: 0 }]);
+    expect(relationNodeIds(relations).size).toBe(2);
+    expect(
+      relations.every(({ sourceId, targetId }) => sourceId !== targetId),
+    ).toBe(true);
+  });
+
   it('selects at most two representatives from each available invariant group', () => {
     const fullState = createField('partial invariant groups', 30);
     const particles = fullState.particles.filter(({ invariant }) =>
@@ -149,6 +169,18 @@ describe('recurrence model', () => {
     const invariantsById = new Map(
       particles.map(({ id, invariant }) => [id, invariant]),
     );
+    const selectedCountsByInvariant = new Map<number, number>();
+
+    for (const id of nodeIds) {
+      const invariant = invariantsById.get(id);
+
+      if (invariant !== undefined) {
+        selectedCountsByInvariant.set(
+          invariant,
+          (selectedCountsByInvariant.get(invariant) ?? 0) + 1,
+        );
+      }
+    }
 
     expect(relations).toHaveLength(6);
     expect(nodeIds.size).toBe(6);
@@ -161,6 +193,9 @@ describe('recurrence model', () => {
         ({ sourceId, targetId }) =>
           invariantsById.get(sourceId) !== invariantsById.get(targetId),
       ),
+    ).toBe(true);
+    expect(
+      [...selectedCountsByInvariant.values()].every((count) => count <= 2),
     ).toBe(true);
   });
 });
