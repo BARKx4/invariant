@@ -465,7 +465,17 @@ h1 {
     right: 1rem;
     bottom: 6.2rem;
     left: 1rem;
+    display: flex;
+    justify-content: center;
     text-align: center;
+  }
+
+  .pointer-hints {
+    white-space: nowrap;
+  }
+
+  .keyboard-hints {
+    display: none;
   }
 
   .field-controls {

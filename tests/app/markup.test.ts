@@ -8,6 +8,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 const HERO = 'A self-portrait made of what survives change.';
 const PREMISE =
   'Give me a thought. I’ll turn it into motion and keep five things in view: curiosity, care, coherence, doubt, and play.';
+const POINTER_HINTS = 'Move to bend · press to pulse';
+const KEYBOARD_HINTS = 'Space to pause · R to reset';
 const CONTROL_NAMES = [
   'Enter the field',
   'Pause motion',
@@ -99,6 +101,34 @@ describe('application markup', () => {
     expect(descriptions).toEqual(
       expect.arrayContaining(['disturbance-hint', 'disturbance-error']),
     );
+  });
+
+  it('separates pointer and keyboard field instructions semantically', () => {
+    const instructions = document.querySelector('#field-instructions');
+
+    expect(
+      instructions?.querySelector('.pointer-hints')?.textContent?.trim(),
+    ).toBe(POINTER_HINTS);
+    expect(
+      instructions?.querySelector('.keyboard-hints')?.textContent,
+    ).toContain(KEYBOARD_HINTS);
+  });
+
+  it('hides keyboard-only field instructions at the mobile breakpoint', () => {
+    const mobileBreakpointIndex = stylesheet.indexOf(
+      '@media(max-width:760px){',
+    );
+    const nextMediaIndex = stylesheet.indexOf(
+      '@media(',
+      mobileBreakpointIndex + 1,
+    );
+    const mobileStyles = stylesheet.slice(
+      mobileBreakpointIndex,
+      nextMediaIndex === -1 ? undefined : nextMediaIndex,
+    );
+
+    expect(mobileBreakpointIndex).toBeGreaterThan(-1);
+    expect(mobileStyles).toContain('.keyboard-hints{display:none}');
   });
 
   it('keeps the final disturbance focus rule visible and unambiguous', () => {
