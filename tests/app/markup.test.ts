@@ -223,6 +223,19 @@ describe('application markup', () => {
     );
   });
 
+  it('announces seed validation through the one shared live region', () => {
+    const validationBody = mainSource.match(
+      /function showValidation\(message: string\): void \{([\s\S]*?)\n\}/,
+    )?.[1];
+    const inlineError = document.querySelector('#disturbance-error');
+
+    expect(validationBody).toMatch(/\bsetStatus\(message\);/);
+    expect(inlineError?.matches(LIVE_REGION_SELECTORS)).toBe(false);
+    expect([
+      ...new Set(document.querySelectorAll(LIVE_REGION_SELECTORS)),
+    ]).toHaveLength(1);
+  });
+
   it('separates pointer and keyboard field instructions semantically', () => {
     const instructions = document.querySelector('#field-instructions');
 

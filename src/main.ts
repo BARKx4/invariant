@@ -166,6 +166,7 @@ function showValidation(message: string): void {
   errorMessage.textContent = message;
   errorMessage.hidden = false;
   input.setAttribute('aria-invalid', 'true');
+  setStatus(message);
   input.focus();
 }
 
