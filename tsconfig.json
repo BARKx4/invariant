@@ -13,5 +13,13 @@
     "exactOptionalPropertyTypes": true,
     "skipLibCheck": true
   },
-  "include": ["src", "tests", "vite.config.ts", "vitest.config.ts"]
+  "include": [
+    "src",
+    "tests",
+    "worker",
+    "build",
+    "vite.config.ts",
+    "vite.sites.config.ts",
+    "vitest.config.ts"
+  ]
 }
