@@ -372,6 +372,35 @@ describe('application markup', () => {
     );
   });
 
+  it('keeps short desktop ledgers vertically reachable without changing mobile overflow', () => {
+    const shortHeightQuery = '@media(min-width:761px)and (max-height:55rem){';
+    const shortHeightIndex = stylesheet.indexOf(shortHeightQuery);
+    const nextMediaIndex = stylesheet.indexOf(
+      '@media(',
+      shortHeightIndex + shortHeightQuery.length,
+    );
+    const shortHeightStyles = stylesheet.slice(
+      shortHeightIndex,
+      nextMediaIndex === -1 ? undefined : nextMediaIndex,
+    );
+    const mobileQuery = '@media(max-width:760px){';
+    const mobileIndex = stylesheet.indexOf(mobileQuery);
+    const nextMobileMediaIndex = stylesheet.indexOf(
+      '@media(',
+      mobileIndex + mobileQuery.length,
+    );
+    const mobileStyles = stylesheet.slice(
+      mobileIndex,
+      nextMobileMediaIndex === -1 ? undefined : nextMobileMediaIndex,
+    );
+
+    expect(shortHeightIndex).toBeGreaterThan(-1);
+    expect(shortHeightStyles).toContain('body{overflow-y:auto}');
+    expect(ruleDeclarations('body')).toContain('overflow:hidden');
+    expect(mobileStyles).toContain('body{overflow:auto}');
+    expect(mobileStyles).not.toContain('overflow-y:auto');
+  });
+
   it('hides keyboard-only field instructions at the mobile breakpoint', () => {
     const mobileBreakpointIndex = stylesheet.indexOf(
       '@media(max-width:760px){',

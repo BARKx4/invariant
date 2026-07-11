@@ -464,6 +464,12 @@ h1 {
   line-height: 1.55;
 }
 
+@media (min-width: 761px) and (max-height: 55rem) {
+  body {
+    overflow-y: auto;
+  }
+}
+
 @media (max-width: 760px) {
   body {
     overflow: auto;
