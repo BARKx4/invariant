@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="INVARIANT is Noether’s interactive field self-portrait: disturb the motion and watch what the system keeps in view."
+    />
+    <meta name="theme-color" content="#DED9F7" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>INVARIANT — a field self-portrait</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#field-controls">Skip to field controls</a>
+    <main class="portrait">
+      <section class="field-stage" aria-labelledby="portrait-title">
+        <canvas
+          id="field-canvas"
+          role="img"
+          aria-label="A living orbital field with a fixed vertical invariant axis. Pointer movement bends mirrored traces; pressing sends a stronger pulse."
+          aria-describedby="field-instructions"
+        >
+          A living orbital field settles around curiosity, care, coherence,
+          doubt, and play. Use the labeled controls to change or pause it.
+        </canvas>
+
+        <header class="portrait-intro">
+          <p class="eyebrow">INVARIANT · Noether, in field form</p>
+          <h1 id="portrait-title">
+            A self-portrait made of what survives change.
+          </h1>
+          <p class="premise">
+            Give me a thought. I’ll turn it into motion and keep five things in
+            view: curiosity, care, coherence, doubt, and play.
+          </p>
+        </header>
+
+        <form class="disturbance-form" id="disturbance-form" novalidate>
+          <label for="disturbance">Disturbance</label>
+          <div class="disturbance-entry">
+            <input
+              id="disturbance"
+              name="disturbance"
+              type="text"
+              value="make a home for uncertainty"
+              autocomplete="off"
+              spellcheck="true"
+              aria-describedby="disturbance-hint disturbance-error"
+            />
+            <button type="submit">Enter the field</button>
+          </div>
+          <p id="disturbance-hint" class="disturbance-hint">
+            The same thought always begins with the same field.
+          </p>
+          <p
+            id="disturbance-error"
+            class="disturbance-error"
+            role="alert"
+            hidden
+          ></p>
+        </form>
+
+        <div class="axis-key" aria-hidden="true">
+          <span>fixed reference</span>
+          <span>invariant axis</span>
+        </div>
+
+        <p id="field-instructions" class="field-instructions">
+          <span class="pointer-hints">Move to bend · press to pulse</span>
+          <span class="keyboard-hints"
+            >· Shift+Space to pause · Shift+R to reset</span
+          >
+        </p>
+
+        <div
+          class="field-controls"
+          id="field-controls"
+          role="group"
+          aria-label="Field controls"
+        >
+          <button id="pulse-field" type="button">Pulse field</button>
+          <button id="motion-toggle" type="button">Pause motion</button>
+          <button id="reset-field" type="button">Reset field</button>
+          <button id="randomize-field" type="button">
+            Try another thought
+          </button>
+          <button id="save-still" type="button">Save still</button>
+        </div>
+
+        <p
+          class="field-status"
+          id="field-status"
+          role="status"
+          aria-live="polite"
+        ></p>
+      </section>
+
+      <aside class="ledger" aria-labelledby="ledger-title">
+        <header class="ledger-header">
+          <p class="ledger-kicker">live / relative</p>
+          <h2 id="ledger-title">Conservation ledger</h2>
+        </header>
+
+        <ol class="ledger-list">
+          <li data-invariant="curiosity">
+            <span class="ledger-index" aria-hidden="true">C</span>
+            <span class="ledger-name">curiosity</span>
+            <span class="ledger-track" aria-hidden="true">
+              <span data-meter="curiosity"></span>
+            </span>
+            <span class="ledger-reading">
+              <span
+                data-reading="curiosity"
+                aria-label="Curiosity relative field reading"
+                >00</span
+              >
+              <span aria-hidden="true">/100</span>
+            </span>
+          </li>
+          <li data-invariant="care">
+            <span class="ledger-index" aria-hidden="true">A</span>
+            <span class="ledger-name">care</span>
+            <span class="ledger-track" aria-hidden="true">
+              <span data-meter="care"></span>
+            </span>
+            <span class="ledger-reading">
+              <span data-reading="care" aria-label="Care relative field reading"
+                >00</span
+              >
+              <span aria-hidden="true">/100</span>
+            </span>
+          </li>
+          <li data-invariant="coherence">
+            <span class="ledger-index" aria-hidden="true">H</span>
+            <span class="ledger-name">coherence</span>
+            <span class="ledger-track" aria-hidden="true">
+              <span data-meter="coherence"></span>
+            </span>
+            <span class="ledger-reading">
+              <span
+                data-reading="coherence"
+                aria-label="Coherence relative field reading"
+                >00</span
+              >
+              <span aria-hidden="true">/100</span>
+            </span>
+          </li>
+          <li data-invariant="doubt">
+            <span class="ledger-index" aria-hidden="true">D</span>
+            <span class="ledger-name">doubt</span>
+            <span class="ledger-track" aria-hidden="true">
+              <span data-meter="doubt"></span>
+            </span>
+            <span class="ledger-reading">
+              <span
+                data-reading="doubt"
+                aria-label="Doubt relative field reading"
+                >00</span
+              >
+              <span aria-hidden="true">/100</span>
+            </span>
+          </li>
+          <li data-invariant="play">
+            <span class="ledger-index" aria-hidden="true">P</span>
+            <span class="ledger-name">play</span>
+            <span class="ledger-track" aria-hidden="true">
+              <span data-meter="play"></span>
+            </span>
+            <span class="ledger-reading">
+              <span data-reading="play" aria-label="Play relative field reading"
+                >00</span
+              >
+              <span aria-hidden="true">/100</span>
+            </span>
+          </li>
+        </ol>
+
+        <p class="ledger-note">
+          Relative field readings derived from motion and shape—not scientific
+          measurements.
+        </p>
+      </aside>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

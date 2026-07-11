@@ -1,0 +1,297 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { JSDOM } from 'jsdom';
+import { build, resolveConfig } from 'vite';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+const HERO = 'A self-portrait made of what survives change.';
+const PREMISE =
+  'Give me a thought. I’ll turn it into motion and keep five things in view: curiosity, care, coherence, doubt, and play.';
+const POINTER_HINTS = 'Move to bend · press to pulse';
+const KEYBOARD_HINTS = 'Shift+Space to pause · Shift+R to reset';
+const CONTROL_NAMES = [
+  'Enter the field',
+  'Pulse field',
+  'Pause motion',
+  'Reset field',
+  'Try another thought',
+  'Save still',
+];
+const INVARIANT_NAMES = ['curiosity', 'care', 'coherence', 'doubt', 'play'];
+
+let document: Document;
+let stylesheet = '';
+let mainSource = '';
+let productionEmptyOutDir: boolean | null | undefined;
+
+function ruleDeclarations(selector: string): string {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const declarations = stylesheet.match(
+    new RegExp(`${escapedSelector}\\{([^}]*)\\}`),
+  )?.[1];
+
+  if (declarations === undefined) {
+    throw new Error(`Compiled stylesheet is missing ${selector}.`);
+  }
+
+  return declarations;
+}
+
+function hasRuleDeclaration(selector: string, declaration: string): boolean {
+  const escape = (value: string) =>
+    value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  return new RegExp(`${escape(selector)}\\{[^}]*${escape(declaration)}`).test(
+    stylesheet,
+  );
+}
+
+function relativeLuminance(hex: string): number {
+  const channels = [1, 3, 5].map((offset) => {
+    const channel = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+
+    return channel <= 0.04045
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+
+  return (
+    (channels[0] ?? 0) * 0.2126 +
+    (channels[1] ?? 0) * 0.7152 +
+    (channels[2] ?? 0) * 0.0722
+  );
+}
+
+function contrastRatio(first: string, second: string): number {
+  const lighter = Math.max(relativeLuminance(first), relativeLuminance(second));
+  const darker = Math.min(relativeLuminance(first), relativeLuminance(second));
+
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+beforeAll(async () => {
+  await build({
+    logLevel: 'silent',
+    build: {
+      emptyOutDir: false,
+    },
+  });
+
+  const indexPath = resolve(process.cwd(), 'dist', 'index.html');
+  const productionConfig = await resolveConfig({ logLevel: 'silent' }, 'build');
+
+  expect(
+    existsSync(indexPath),
+    'dist/index.html must be emitted by the production application build',
+  ).toBe(true);
+
+  document = new JSDOM(readFileSync(indexPath, 'utf8')).window.document;
+  mainSource = readFileSync(resolve(process.cwd(), 'src', 'main.ts'), 'utf8');
+  productionEmptyOutDir = productionConfig.build.emptyOutDir;
+
+  const stylesheetHref = document
+    .querySelector<HTMLLinkElement>('link[rel="stylesheet"]')
+    ?.getAttribute('href');
+
+  if (stylesheetHref === null || stylesheetHref === undefined) {
+    throw new Error('The production page must link its compiled stylesheet.');
+  }
+
+  const stylesheetPath = resolve(
+    process.cwd(),
+    'dist',
+    stylesheetHref.replace(/^\//, ''),
+  );
+  stylesheet = readFileSync(stylesheetPath, 'utf8');
+});
+
+describe('application markup', () => {
+  it('exposes the portrait premise, field controls, and conservation ledger', () => {
+    const buttonNames = [...document.querySelectorAll('button')].map((button) =>
+      button.textContent?.trim(),
+    );
+    const ledger = document.querySelector(
+      'aside[aria-labelledby="ledger-title"]',
+    );
+
+    expect(document.querySelector('h1')?.textContent?.trim()).toBe(HERO);
+    expect(
+      document
+        .querySelector('.premise')
+        ?.textContent?.replace(/\s+/g, ' ')
+        .trim(),
+    ).toBe(PREMISE);
+    expect(
+      document.querySelector('label[for="disturbance"]')?.textContent?.trim(),
+    ).toBe('Disturbance');
+    expect(document.querySelector('#disturbance')).toBeInstanceOf(
+      document.defaultView?.HTMLInputElement,
+    );
+    expect(buttonNames).toEqual(expect.arrayContaining(CONTROL_NAMES));
+    expect(ledger).not.toBeNull();
+    expect(document.querySelector('#ledger-title')?.textContent?.trim()).toBe(
+      'Conservation ledger',
+    );
+    expect(
+      document.querySelector('canvas[role="img"][aria-label]'),
+    ).not.toBeNull();
+
+    for (const invariant of INVARIANT_NAMES) {
+      expect(ledger?.textContent).toContain(invariant);
+    }
+  });
+
+  it('leaves code-point seed length validation to the shared validator', () => {
+    const seedInput = document.querySelector<HTMLInputElement>('#disturbance');
+    const descriptions = seedInput
+      ?.getAttribute('aria-describedby')
+      ?.split(/\s+/);
+
+    expect(seedInput?.hasAttribute('maxlength')).toBe(false);
+    expect(descriptions).toEqual(
+      expect.arrayContaining(['disturbance-hint', 'disturbance-error']),
+    );
+  });
+
+  it('separates pointer and keyboard field instructions semantically', () => {
+    const instructions = document.querySelector('#field-instructions');
+
+    expect(
+      instructions?.querySelector('.pointer-hints')?.textContent?.trim(),
+    ).toBe(POINTER_HINTS);
+    expect(
+      instructions?.querySelector('.keyboard-hints')?.textContent,
+    ).toContain(KEYBOARD_HINTS);
+  });
+
+  it('keeps ledger readings out of live-region semantics', () => {
+    const readings = [
+      ...document.querySelectorAll<HTMLElement>('.ledger [data-reading]'),
+    ];
+
+    expect(readings).toHaveLength(INVARIANT_NAMES.length);
+    expect(
+      document.querySelectorAll('.ledger output[data-reading]'),
+    ).toHaveLength(0);
+    expect(
+      document.querySelectorAll('[role="status"], [aria-live]'),
+    ).toHaveLength(1);
+    expect(
+      document.querySelector(
+        '#field-status[role="status"][aria-live="polite"]',
+      ),
+    ).not.toBeNull();
+
+    for (const reading of readings) {
+      expect(reading.tagName).toBe('SPAN');
+      expect(reading.textContent?.trim()).toBe('00');
+      expect(reading.getAttribute('aria-label')).toMatch(
+        /relative field reading$/i,
+      );
+      expect(
+        reading.closest('output, [role="status"], [aria-live]'),
+      ).toBeNull();
+    }
+  });
+
+  it('exposes a real pulse action without mixed toggle semantics', () => {
+    const pulseButton =
+      document.querySelector<HTMLButtonElement>('#pulse-field');
+    const motionButton =
+      document.querySelector<HTMLButtonElement>('#motion-toggle');
+
+    expect(pulseButton).toBeInstanceOf(document.defaultView?.HTMLButtonElement);
+    expect(pulseButton?.type).toBe('button');
+    expect(pulseButton?.textContent?.trim()).toBe('Pulse field');
+    expect(motionButton?.textContent?.trim()).toBe('Pause motion');
+    expect(document.querySelector('[aria-pressed]')).toBeNull();
+    expect(mainSource).not.toContain('aria-pressed');
+  });
+
+  it('wires the pulse action and pure shortcut resolver in the browser controller', () => {
+    expect(mainSource).toContain(
+      "requiredElement<HTMLButtonElement>('#pulse-field')",
+    );
+    expect(mainSource).toContain(
+      "pulseButton.addEventListener('click', pulseField)",
+    );
+    expect(mainSource).toContain("from './core/shortcuts'");
+    expect(mainSource).toMatch(
+      /const action = resolveShortcut\([\s\S]*?if \(action === undefined\) \{\s*return;\s*\}\s*event\.preventDefault\(\)/,
+    );
+  });
+
+  it('hides keyboard-only field instructions at the mobile breakpoint', () => {
+    const mobileBreakpointIndex = stylesheet.indexOf(
+      '@media(max-width:760px){',
+    );
+    const nextMediaIndex = stylesheet.indexOf(
+      '@media(',
+      mobileBreakpointIndex + 1,
+    );
+    const mobileStyles = stylesheet.slice(
+      mobileBreakpointIndex,
+      nextMediaIndex === -1 ? undefined : nextMediaIndex,
+    );
+
+    expect(mobileBreakpointIndex).toBeGreaterThan(-1);
+    expect(mobileStyles).toContain('.keyboard-hints{display:none}');
+    expect(ruleDeclarations('.field-controls #pulse-field')).toMatch(
+      /grid-column:1\s*\/\s*-1/,
+    );
+  });
+
+  it('uses the passing aubergine text and focus contracts in built CSS', () => {
+    const palette = ruleDeclarations(':root');
+    const aubergineTextSelectors = [
+      '.eyebrow',
+      '.disturbance-entry input[aria-invalid=true]',
+      '.disturbance-hint',
+      '.disturbance-error',
+      '.axis-key',
+      '.axis-key span:first-child',
+      '.field-instructions',
+    ];
+
+    expect(palette).toMatch(/--vellum:\s*#ded9f7/);
+    expect(palette).toMatch(/--aubergine:\s*#28243d/);
+    expect(palette).toMatch(/--coral:\s*#f26b5e/);
+    expect(palette).toMatch(/--mint:\s*#4fb7a8/);
+    expect(palette).toMatch(/--amber:\s*#e5b84b/);
+    expect(palette).toMatch(/--chalk:\s*#f7f3ea/);
+
+    expect(contrastRatio('#28243D', '#DED9F7')).toBeGreaterThanOrEqual(4.5);
+
+    for (const selector of aubergineTextSelectors) {
+      expect(hasRuleDeclaration(selector, 'color:var(--aubergine)')).toBe(true);
+    }
+
+    const globalFocus = ruleDeclarations(
+      'button:focus-visible,input:focus-visible,a:focus-visible',
+    );
+
+    expect(globalFocus).toContain('outline:3px solid var(--aubergine)');
+    expect(globalFocus).toContain('outline-offset:3px');
+    expect(globalFocus).toContain('box-shadow:0 0 0 2px var(--chalk)');
+    expect(contrastRatio('#28243D', '#DED9F7')).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps the final disturbance focus rule visible and unambiguous', () => {
+    const baseRuleIndex = stylesheet.lastIndexOf('.disturbance-entry input{');
+    const focusRuleIndex = stylesheet.lastIndexOf(
+      '.disturbance-entry input:focus-visible{',
+    );
+    const focusDeclarations = stylesheet.match(
+      /\.disturbance-entry input:focus-visible\{([^}]*)\}/,
+    )?.[1];
+
+    expect(focusRuleIndex).toBeGreaterThan(baseRuleIndex);
+    expect(focusDeclarations).toContain('outline:2px solid var(--aubergine)');
+    expect(focusDeclarations).toContain('outline-offset:4px');
+  });
+
+  it('preserves existing production output during builds', () => {
+    expect(productionEmptyOutDir).toBe(false);
+  });
+});

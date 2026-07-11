@@ -1,11 +1,14 @@
 .worktrees/
 .superpowers/
+.playwright-cli/
 node_modules/
 dist/
+pages-dist/
 coverage/
 playwright-report/
 test-results/
 artifacts/
+output/playwright/
 *.log
 .env
 .env.*

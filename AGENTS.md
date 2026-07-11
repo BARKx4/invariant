@@ -2,31 +2,31 @@
 
 ## Project Structure & Module Organization
 
-This repository is currently greenfield. As implementation is added, keep production code in `src/`, automated tests in `tests/`, static files in `assets/`, and design or operational notes in `docs/`. Group files by feature or domain rather than by file type. Keep entry points small, and avoid placing generated output in source directories. Document any new top-level directory here when introducing it.
+`index.html` is the semantic browser shell and `src/main.ts` is the small application controller. Keep deterministic, DOM-free simulation and seed logic in `src/core/`; keep Canvas 2D projection and drawing in `src/render/`; keep shared presentation rules in `src/styles.css`. Mirror those domains under `tests/`. Vite-served static files belong in `public/`, curated repository images in `docs/images/`, and design or operational notes in `docs/`. GitHub Actions workflows live in `.github/workflows/`. Generated `dist/`, local browser evidence under `output/`, and dependency folders stay untracked.
 
 ## Build, Test, and Development Commands
 
-No build toolchain is configured yet. The first change that adds executable code must also provide repeatable scripts in the project manifest and update this section. Prefer a small, predictable command surface:
+Use the project-local Node.js 24+ toolchain:
 
-- `npm run dev` starts the local development environment.
-- `npm test` runs the complete automated test suite.
-- `npm run lint` checks formatting and static-analysis rules.
-- `npm run build` creates a production artifact and catches build-time failures.
+- `npm install` installs dependencies from the checked-in manifest and lockfile.
+- `npm run dev` starts the Vite development server.
+- `npm test` runs the complete Vitest suite once.
+- `npm run lint` runs ESLint with zero warnings allowed.
+- `npm run typecheck` runs strict TypeScript validation without emitting files.
+- `npm run build` creates the production application in `dist/`.
+- `npm run preview` serves the current production build locally.
+- `npm run check` runs formatting validation, lint, tests, typechecking, and build.
 
-Do not rely on globally installed tools when a project-local dependency is available.
+Use `npm run format` before committing and `npm run format:check` for a non-mutating check. Do not rely on globally installed tools.
 
-## Coding Style & Naming Conventions
+## Coding and Testing Conventions
 
-Use the formatter and linter configured in the repository; run both before opening a pull request. Until language-specific rules are added, use two-space indentation for JSON, YAML, JavaScript, and TypeScript, and follow the standard formatter for other languages. Name source files consistently: `kebab-case` for modules, `PascalCase` for exported types or components, and `camelCase` for functions and variables. Prefer focused modules with explicit public interfaces.
+Prettier is authoritative for formatting. Use focused modules, explicit exported interfaces, `kebab-case` filenames, `PascalCase` exported types, and `camelCase` functions and variables. Preserve the boundary between pure field logic, rendering, and browser coordination.
 
-## Testing Guidelines
+Add tests with every behavior change. Bug fixes require a regression test. Cover deterministic success paths, boundaries, invalid input, numerical safety, production markup, and expected failures. Keep tests independent of wall-clock timing where possible.
 
-Add tests with every behavior change. Mirror the `src/` layout under `tests/`, and name tests after the unit or behavior under test, such as `tests/auth/session.test.ts`. Cover success paths, boundary conditions, and expected failures. Bug fixes should include a regression test. If coverage tooling is introduced, document the agreed threshold here rather than allowing it to drift silently.
+## Commits, Pull Requests, and Safety
 
-## Commit & Pull Request Guidelines
+Use Conventional Commits such as `feat: add field control` or `fix: clamp pointer force`. Keep commits scoped and buildable. Pull requests must explain motivation, list exact verification commands and results, link related issues, and include screenshots for visible changes.
 
-Because this repository has no established commit history, use Conventional Commits: `feat: add session validation`, `fix: handle empty input`, or `docs: clarify setup`. Keep each commit scoped and buildable. Pull requests must explain the motivation and implementation, list verification commands and results, and link related issues. Include screenshots or recordings for visible changes and call out configuration, migration, or security implications.
-
-## Security & Configuration
-
-Never commit credentials, tokens, private keys, or populated environment files. Provide safe placeholders in `.env.example`, document required variables, and validate configuration with clear startup errors.
+Never commit credentials, populated environment files, generated builds, or local browser artifacts. The application is client-side; call out any future storage, network, privacy, configuration, or migration implications explicitly.
