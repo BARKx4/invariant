@@ -255,6 +255,14 @@ class ListenerRegistrationFailureContext extends FakeAudioContext {
   }
 }
 
+class ErrorListenerRegistrationFailureContext extends FakeAudioContext {
+  readonly registrationError = new Error('Error listener registration failed.');
+
+  override onError(): () => void {
+    throw this.registrationError;
+  }
+}
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -989,6 +997,41 @@ describe('createResonanceEngine', () => {
       phase: 'construct',
       error: failedContext.registrationError,
     });
+    expect(
+      failedContext.lifecycleCalls.map(({ operation }) => operation),
+    ).toEqual(['close']);
+
+    await engine.play(SCORE);
+
+    expect(contextFactory).toHaveBeenCalledTimes(2);
+    expect(freshContext.oscillators).toHaveLength(5);
+    expect(engine.state).toBe('playing');
+  });
+
+  it('rolls back a state listener when error-listener registration fails', async () => {
+    const failedContext = new ErrorListenerRegistrationFailureContext(
+      0,
+      'suspended',
+    );
+    const freshContext = new FakeAudioContext(0, 'running');
+    const contexts = [failedContext, freshContext];
+    const contextFactory = vi.fn(() => contexts.shift()!);
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory,
+      onTransition: transitions,
+    });
+
+    await expect(engine.play(SCORE)).resolves.toBeUndefined();
+
+    expect(engine.state).toBe('failed');
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'failed',
+      phase: 'construct',
+      error: failedContext.registrationError,
+    });
+    expect(failedContext.stateListenerRemovals).toHaveLength(1);
+    expect(failedContext.errorListenerRemovals).toHaveLength(0);
     expect(
       failedContext.lifecycleCalls.map(({ operation }) => operation),
     ).toEqual(['close']);
