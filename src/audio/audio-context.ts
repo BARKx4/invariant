@@ -45,6 +45,7 @@ export interface AudioContextLike {
   suspend(): Promise<void>;
   close(): Promise<void>;
   onStateChange(listener: () => void): () => void;
+  onError(listener: () => void): () => void;
 }
 
 export type AudioContextFactory = () => AudioContextLike;
@@ -220,6 +221,20 @@ class BrowserAudioContext implements AudioContextLike {
 
       removed = true;
       this.context.removeEventListener('statechange', listener);
+    };
+  }
+
+  onError(listener: () => void): () => void {
+    this.context.addEventListener('error', listener);
+    let removed = false;
+
+    return () => {
+      if (removed) {
+        return;
+      }
+
+      removed = true;
+      this.context.removeEventListener('error', listener);
     };
   }
 }

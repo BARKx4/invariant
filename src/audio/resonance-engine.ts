@@ -109,6 +109,7 @@ class DefaultResonanceEngine implements ResonanceEngine {
   private pendingTeardown: PendingTeardownOperation | undefined;
   private completionTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
   private removeContextStateListener: (() => void) | undefined;
+  private removeContextErrorListener: (() => void) | undefined;
   private readonly expectedSuspensions = new WeakMap<
     AudioContextLike,
     number
@@ -151,9 +152,19 @@ class DefaultResonanceEngine implements ResonanceEngine {
         const removeStateListener = context.onStateChange(() => {
           this.handleContextStateChange(context);
         });
-        this.context = context;
-        this.removeContextStateListener = removeStateListener;
-        unownedContext = undefined;
+
+        try {
+          const removeErrorListener = context.onError(() => {
+            this.handleContextError(context);
+          });
+          this.context = context;
+          this.removeContextStateListener = removeStateListener;
+          this.removeContextErrorListener = removeErrorListener;
+          unownedContext = undefined;
+        } catch (error) {
+          removeStateListener();
+          throw error;
+        }
       }
     } catch (error) {
       if (unownedContext !== undefined) {
@@ -679,7 +690,13 @@ class DefaultResonanceEngine implements ResonanceEngine {
     this.context = undefined;
     this.removeContextStateListener?.();
     this.removeContextStateListener = undefined;
+    this.removeContextErrorListener?.();
+    this.removeContextErrorListener = undefined;
     this.expectedSuspensions.delete(context);
+  }
+
+  private handleContextError(context: AudioContextLike): void {
+    this.interruptContext(context, context.state);
   }
 
   private handleContextStateChange(context: AudioContextLike): void {
@@ -698,6 +715,17 @@ class DefaultResonanceEngine implements ResonanceEngine {
       contextState === 'suspended' &&
       this.consumeExpectedSuspension(context)
     ) {
+      return;
+    }
+
+    this.interruptContext(context, contextState);
+  }
+
+  private interruptContext(
+    context: AudioContextLike,
+    contextState: AudioContextLike['state'],
+  ): void {
+    if (context !== this.context || this.currentState === 'disposed') {
       return;
     }
 

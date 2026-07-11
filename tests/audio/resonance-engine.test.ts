@@ -1515,6 +1515,60 @@ describe('createResonanceEngine', () => {
     });
   });
 
+  it('lets an audio-system error claim an expected suspension as interruption', async () => {
+    vi.useFakeTimers();
+    const interruptedContext = new DeferredEffectAudioContext(0, 'running');
+    const freshContext = new FakeAudioContext(0, 'running');
+    const contexts = [interruptedContext, freshContext];
+    const contextFactory = vi.fn(() => contexts.shift()!);
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory,
+      onTransition: transitions,
+    });
+    await engine.play(SCORE);
+
+    const stopping = engine.stop('user');
+    vi.advanceTimersByTime(120);
+    await Promise.resolve();
+
+    expect(
+      interruptedContext.lifecycleCalls.filter(
+        ({ operation }) => operation === 'suspend',
+      ),
+    ).toHaveLength(1);
+
+    interruptedContext.emitError();
+    await Promise.resolve();
+
+    expect(engine.state).toBe('idle');
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'idle',
+      reason: 'interrupted',
+    });
+    expect(
+      interruptedContext.lifecycleCalls.map(({ operation }) => operation),
+    ).toEqual(['suspend', 'close']);
+    expect(interruptedContext.stateListenerRemovals).toHaveLength(1);
+    expect(interruptedContext.errorListenerRemovals).toHaveLength(1);
+    await stopping;
+
+    await engine.play(SCORE);
+    const transitionCount = transitions.mock.calls.length;
+
+    expect(contextFactory).toHaveBeenCalledTimes(2);
+    expect(freshContext.oscillators).toHaveLength(5);
+    expect(engine.state).toBe('playing');
+
+    interruptedContext.resolveSuspend();
+    interruptedContext.resolveClose();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(engine.state).toBe('playing');
+    expect(transitions).toHaveBeenCalledTimes(transitionCount);
+  });
+
   it('detaches after suspend rejection so deferred close cannot block retry', async () => {
     vi.useFakeTimers();
     const suspendError = new Error('Deferred suspension failed.');

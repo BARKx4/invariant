@@ -129,10 +129,12 @@ export class FakeAudioContext implements AudioContextLike {
   readonly connections: FakeConnection[] = [];
   readonly lifecycleCalls: FakeContextLifecycleCall[] = [];
   readonly stateListenerRemovals: Array<() => void> = [];
+  readonly errorListenerRemovals: Array<() => void> = [];
 
   connectFailureCall: number | undefined;
 
   private readonly stateListeners = new Set<() => void>();
+  private readonly errorListeners = new Set<() => void>();
 
   constructor(
     public currentTime = 0,
@@ -214,10 +216,31 @@ export class FakeAudioContext implements AudioContextLike {
     };
   }
 
+  onError(listener: () => void): () => void {
+    this.errorListeners.add(listener);
+    let removed = false;
+
+    return () => {
+      if (removed) {
+        return;
+      }
+
+      removed = true;
+      this.errorListeners.delete(listener);
+      this.errorListenerRemovals.push(listener);
+    };
+  }
+
   emitStateChange(state: AudioContextLikeState): void {
     this.state = state;
 
     for (const listener of this.stateListeners) {
+      listener();
+    }
+  }
+
+  emitError(): void {
+    for (const listener of this.errorListeners) {
       listener();
     }
   }
