@@ -66,9 +66,29 @@ function clampResidual(x: number, y: number): SubstratePoint {
 }
 
 function localResidual(sample: SubstrateSample): SubstratePoint {
+  const centerX = sample.particle.x * sample.mirror;
+  const centerY = sample.particle.y;
+  const hasFiniteX =
+    Number.isFinite(sample.point.x) && Number.isFinite(centerX);
+  const hasFiniteY =
+    Number.isFinite(sample.point.y) && Number.isFinite(centerY);
+  const residualX = hasFiniteX ? sample.point.x - centerX : 0;
+  const residualY = hasFiniteY ? sample.point.y - centerY : 0;
+
+  if (Number.isFinite(residualX) && Number.isFinite(residualY)) {
+    return clampResidual(residualX, residualY);
+  }
+
+  const operandScale = Math.max(
+    hasFiniteX ? Math.abs(sample.point.x) : 0,
+    hasFiniteX ? Math.abs(centerX) : 0,
+    hasFiniteY ? Math.abs(sample.point.y) : 0,
+    hasFiniteY ? Math.abs(centerY) : 0,
+  );
+
   return clampResidual(
-    sample.point.x - sample.particle.x * sample.mirror,
-    sample.point.y - sample.particle.y,
+    hasFiniteX ? sample.point.x / operandScale - centerX / operandScale : 0,
+    hasFiniteY ? sample.point.y / operandScale - centerY / operandScale : 0,
   );
 }
 

@@ -185,6 +185,29 @@ describe('substrate projection', () => {
     }
   });
 
+  it('preserves residual direction when finite coordinate subtraction overflows', () => {
+    const particle = createParticle({
+      id: 3,
+      x: -Number.MAX_VALUE,
+      y: -Number.MAX_VALUE,
+    });
+    const base = projectParticleCenter('lattice', particle, 160);
+    const projected = projectSubstrateSample(
+      'lattice',
+      createSample({
+        particle,
+        point: { x: Number.MAX_VALUE, y: Number.MAX_VALUE },
+      }),
+    );
+    const residualX = projected.x - base.x;
+    const residualY = projected.y - base.y;
+    const expectedComponent = 0.08 / Math.sqrt(2);
+
+    expect(residualX).toBeCloseTo(expectedComponent, 14);
+    expect(residualY).toBeCloseTo(expectedComponent, 14);
+    expect(Math.hypot(residualX, residualY)).toBeCloseTo(0.08, 14);
+  });
+
   it('normalizes finite particle counts exactly and treats malformed counts as one', () => {
     const particle = createParticle({ id: 4, invariant: 4, phase: 0.7 });
 
@@ -226,6 +249,22 @@ describe('substrate projection', () => {
   });
 
   it('sanitizes non-finite residual and Braid inputs', () => {
+    const particle = createParticle({ id: 3, invariant: 2, phase: 0.4 });
+
+    for (const law of ['lattice', 'braid'] as const) {
+      const base = projectParticleCenter(law, particle, 160);
+      const projected = projectSubstrateSample(
+        law,
+        createSample({
+          particle,
+          point: { x: Infinity, y: particle.y + 0.04 },
+        }),
+      );
+
+      expect(projected.x).toBeCloseTo(base.x, 14);
+      expect(projected.y - base.y).toBeCloseTo(0.04, 14);
+    }
+
     const fixtures = [
       createSample({ point: { x: Number.NaN, y: Infinity } }),
       createSample({
