@@ -49,7 +49,8 @@ export function scheduleResonanceGraph(
       score.masterGain,
       now + score.masterFadeInSeconds,
     );
-    master.gain.holdAtTime(
+    master.gain.setValueAtTime(
+      score.masterGain,
       now + score.durationSeconds - score.masterFadeOutSeconds,
     );
     master.gain.linearRampToValueAtTime(0, now + score.durationSeconds);
@@ -78,7 +79,7 @@ export function scheduleResonanceGraph(
         voice.gain,
         entryTime + voice.fadeInSeconds,
       );
-      voiceGain.gain.holdAtTime(endTime - voice.fadeOutSeconds);
+      voiceGain.gain.setValueAtTime(voice.gain, endTime - voice.fadeOutSeconds);
       voiceGain.gain.linearRampToValueAtTime(0, endTime);
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(voice.brightnessHz, entryTime);

@@ -127,7 +127,11 @@ describe('scheduleResonanceGraph', () => {
           value: voice.gain,
           time: entryTime + voice.fadeInSeconds,
         },
-        { method: 'holdAtTime', time: endTime - voice.fadeOutSeconds },
+        {
+          method: 'setValueAtTime',
+          value: voice.gain,
+          time: endTime - voice.fadeOutSeconds,
+        },
         { method: 'linearRampToValueAtTime', value: 0, time: endTime },
       ]);
       expect(filter.type).toBe('lowpass');
@@ -154,7 +158,11 @@ describe('scheduleResonanceGraph', () => {
         value: SCORE.masterGain,
         time: NOW + 0.4,
       },
-      { method: 'holdAtTime', time: NOW + 5.8 },
+      {
+        method: 'setValueAtTime',
+        value: SCORE.masterGain,
+        time: NOW + 5.8,
+      },
       { method: 'linearRampToValueAtTime', value: 0, time: NOW + 7 },
     ]);
     expect(context.oscillators.flatMap(({ stopCalls }) => stopCalls)).toSatisfy(
@@ -208,5 +216,28 @@ describe('scheduleResonanceGraph', () => {
     for (const oscillator of context.oscillators) {
       expect(oscillator.stopCalls).toContain(NOW);
     }
+  });
+
+  it('stops started sources and disconnects only owned nodes on later failure', () => {
+    const context = new FakeAudioContext(NOW, 'running');
+    context.connectFailureCall = 6;
+
+    expect(() => scheduleResonanceGraph(context, SCORE)).toThrow(
+      'Injected connection failure at call 6.',
+    );
+
+    expect(
+      context.oscillators.some(({ startCalls }) => startCalls.length > 0),
+    ).toBe(true);
+
+    for (const oscillator of context.oscillators) {
+      expect(oscillator.stopCalls).toContain(NOW);
+    }
+
+    for (const node of context.createdNodes) {
+      expect(node.disconnectCalls).toHaveLength(1);
+    }
+
+    expect(context.destination.disconnectCalls).toHaveLength(0);
   });
 });
