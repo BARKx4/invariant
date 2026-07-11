@@ -6,23 +6,18 @@ import './styles.css';
 
 import { chooseCuratedSeed } from './core/curated-seeds';
 import { createField, measureField, stepField } from './core/field';
+import {
+  INVARIANT_NAMES,
+  metricsToInvariantReadings,
+  type InvariantReadings,
+} from './core/invariants';
 import { normalizeSeed, readSeed, writeSeed } from './core/seed';
 import { resolveShortcut, type ShortcutTargetKind } from './core/shortcuts';
 import {
   clientPointToFieldPoint,
   createFieldRenderer,
-  metricsToInvariantReadings,
   type FieldPoint,
-  type InvariantReadings,
 } from './render/field-renderer';
-
-const INVARIANT_NAMES = [
-  'curiosity',
-  'care',
-  'coherence',
-  'doubt',
-  'play',
-] as const satisfies readonly (keyof InvariantReadings)[];
 
 const FIELD_CENTER = { x: 0, y: 0 } as const satisfies FieldPoint;
 
