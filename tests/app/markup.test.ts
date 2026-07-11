@@ -606,6 +606,51 @@ describe('application markup', () => {
     expect(mobileStyles).not.toContain('overflow-y:auto');
   });
 
+  it('separates instructions from one-row and intermediate desktop controls', () => {
+    const ordinaryQuery = '@media(min-width:1001px)and (max-width:1700px){';
+    const ordinaryIndex = stylesheet.indexOf(ordinaryQuery);
+    const nextOrdinaryMediaIndex = stylesheet.indexOf(
+      '@media(',
+      ordinaryIndex + ordinaryQuery.length,
+    );
+    const ordinaryStyles = stylesheet.slice(
+      ordinaryIndex,
+      nextOrdinaryMediaIndex === -1 ? undefined : nextOrdinaryMediaIndex,
+    );
+    const intermediateQuery = '@media(min-width:761px)and (max-width:1000px){';
+    const intermediateIndex = stylesheet.indexOf(intermediateQuery);
+    const nextIntermediateMediaIndex = stylesheet.indexOf(
+      '@media(',
+      intermediateIndex + intermediateQuery.length,
+    );
+    const intermediateStyles = stylesheet.slice(
+      intermediateIndex,
+      nextIntermediateMediaIndex === -1
+        ? undefined
+        : nextIntermediateMediaIndex,
+    );
+
+    expect(ruleDeclarations('.field-controls')).toContain('display:flex');
+    expect(ordinaryIndex).toBeGreaterThan(-1);
+    expect(ordinaryStyles).toContain('.field-instructions{bottom:5rem}');
+    expect(intermediateIndex).toBeGreaterThan(-1);
+    expect(intermediateStyles).toMatch(
+      /\.field-instructions\{[^}]*right:clamp\(1\.25rem,3vw,2\.5rem\);[^}]*bottom:7rem;[^}]*left:clamp\(1\.25rem,4vw,4rem\)/,
+    );
+    expect(intermediateStyles).toMatch(
+      /\.field-controls\{[^}]*right:clamp\(1\.25rem,3vw,2\.5rem\);[^}]*display:grid;[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/,
+    );
+    expect(intermediateStyles).toMatch(
+      /\.field-controls button\{[^}]*min-height:2\.2rem;[^}]*border-bottom:1px solid var\(--hairline\)/,
+    );
+    expect(intermediateStyles).toContain(
+      '.field-controls button:nth-child(3n){border-right:0}',
+    );
+    expect(intermediateStyles).toContain(
+      '.field-controls button:nth-last-child(-n+3){border-bottom:0}',
+    );
+  });
+
   it('hides keyboard-only hints and keeps six mobile controls in a two-by-three grid', () => {
     const mobileBreakpointIndex = stylesheet.indexOf(
       '@media(max-width:760px){',
