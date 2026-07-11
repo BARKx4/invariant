@@ -15,10 +15,20 @@ await Promise.all(
   [clientEntry, workerEntry, builtManifest].map((path) => access(path)),
 );
 
-assert.deepEqual(
-  JSON.parse(await readFile(builtManifest, 'utf8')),
-  JSON.parse(await readFile(sourceManifest, 'utf8')),
-);
+const sourceManifestData = JSON.parse(await readFile(sourceManifest, 'utf8'));
+const builtManifestData = JSON.parse(await readFile(builtManifest, 'utf8'));
+
+assert.deepEqual(Object.keys(sourceManifestData).sort(), [
+  'd1',
+  'project_id',
+  'r2',
+]);
+assert.equal(typeof sourceManifestData.project_id, 'string');
+assert.ok(sourceManifestData.project_id.length > 0);
+assert.strictEqual(sourceManifestData.d1, null);
+assert.strictEqual(sourceManifestData.r2, null);
+
+assert.deepEqual(builtManifestData, sourceManifestData);
 
 const moduleUrl = `${pathToFileURL(workerEntry).href}?verification=${Date.now()}`;
 const { default: worker } = await import(moduleUrl);

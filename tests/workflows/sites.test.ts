@@ -85,4 +85,32 @@ describe('Sites Worker', () => {
     expect(sitesConfig).toContain("entryFileNames: 'index.js'");
     expect(plugin).not.toMatch(/\brm\s*\(/);
   });
+
+  it('verifies the exact source hosting manifest schema', () => {
+    const verifierPath = resolve(
+      process.cwd(),
+      'scripts',
+      'verify-sites-build.mjs',
+    );
+
+    expect(existsSync(verifierPath)).toBe(true);
+    if (!existsSync(verifierPath)) return;
+
+    const verifier = readFileSync(verifierPath, 'utf8');
+    expect(verifier).toMatch(
+      /assert\.deepEqual\(\s*Object\.keys\(sourceManifestData\)\.sort\(\),\s*\[\s*'d1',\s*'project_id',\s*'r2',?\s*\],?\s*\);/,
+    );
+    expect(verifier).toContain(
+      "assert.equal(typeof sourceManifestData.project_id, 'string');",
+    );
+    expect(verifier).toContain(
+      'assert.ok(sourceManifestData.project_id.length > 0);',
+    );
+    expect(verifier).toContain(
+      'assert.strictEqual(sourceManifestData.d1, null);',
+    );
+    expect(verifier).toContain(
+      'assert.strictEqual(sourceManifestData.r2, null);',
+    );
+  });
 });
