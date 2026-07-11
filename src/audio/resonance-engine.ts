@@ -51,32 +51,62 @@ export interface ResonanceEngineOptions {
 
 type ResonanceStopReason = 'user' | 'field-change';
 
-interface PendingStopOperation {
-  readonly generation: number;
+type TeardownReason =
+  | 'completed'
+  | ResonanceStopReason
+  | 'hidden'
+  | 'pagehide-persisted'
+  | 'interrupted';
+
+type SettledOutcome =
+  | { readonly status: 'resolved' }
+  | { readonly status: 'rejected'; readonly error: unknown };
+
+interface PendingStartOperation {
+  readonly context: AudioContextLike;
+  readonly resume: Promise<void>;
+}
+
+interface PendingTeardownOperation {
   readonly context: AudioContextLike;
   readonly graph: ScheduledResonanceGraph | undefined;
-  reason: ResonanceStopReason;
+  readonly start: PendingStartOperation | undefined;
+  reason: TeardownReason;
+  mode: 'complete' | 'fade' | 'immediate';
   readonly promise: Promise<void>;
   readonly resolve: () => void;
-  readonly reject: (error: unknown) => void;
-  readonly claimed: Promise<void>;
-  readonly resolveClaim: () => void;
   fadeStarted: boolean;
+  graphDisconnected: boolean;
+  suspendStarted: boolean;
   timer: ReturnType<typeof globalThis.setTimeout> | undefined;
   releaseDelay: (() => void) | undefined;
 }
 
-type PendingSuspendOutcome =
-  | { readonly status: 'resolved' }
-  | { readonly status: 'rejected'; readonly error: unknown }
-  | { readonly status: 'claimed' };
+const TEARDOWN_PRECEDENCE: Readonly<Record<TeardownReason, number>> = {
+  completed: 0,
+  user: 1,
+  'field-change': 2,
+  hidden: 3,
+  'pagehide-persisted': 4,
+  interrupted: 5,
+};
+
+function settleNativeOperation(
+  operation: Promise<void>,
+): Promise<SettledOutcome> {
+  return operation.then(
+    (): SettledOutcome => ({ status: 'resolved' }),
+    (error: unknown): SettledOutcome => ({ status: 'rejected', error }),
+  );
+}
 
 class DefaultResonanceEngine implements ResonanceEngine {
   private currentState: ResonanceEngineState = 'idle';
   private generation = 0;
   private context: AudioContextLike | undefined;
   private graph: ScheduledResonanceGraph | undefined;
-  private pendingStop: PendingStopOperation | undefined;
+  private pendingStart: PendingStartOperation | undefined;
+  private pendingTeardown: PendingTeardownOperation | undefined;
   private completionTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
   private removeContextStateListener: (() => void) | undefined;
   private readonly expectedSuspensions = new WeakMap<
@@ -98,7 +128,8 @@ class DefaultResonanceEngine implements ResonanceEngine {
       this.currentState === 'disposed' ||
       this.currentState === 'starting' ||
       this.currentState === 'playing' ||
-      this.currentState === 'stopping'
+      this.currentState === 'stopping' ||
+      this.pendingTeardown !== undefined
     ) {
       return;
     }
@@ -126,14 +157,14 @@ class DefaultResonanceEngine implements ResonanceEngine {
       }
     } catch (error) {
       if (unownedContext !== undefined) {
-        try {
-          await unownedContext.close();
-        } catch {
-          // Preserve and report the listener-registration failure.
-        }
+        void this.containClose(unownedContext);
       }
 
-      if (generation === this.generation) {
+      if (
+        generation === this.generation &&
+        this.state !== 'disposed' &&
+        this.pendingTeardown === undefined
+      ) {
         this.emit({ state: 'failed', phase: 'construct', error });
       }
 
@@ -147,14 +178,40 @@ class DefaultResonanceEngine implements ResonanceEngine {
     try {
       resume =
         context.state === 'running' ? Promise.resolve() : context.resume();
-      await resume;
     } catch (error) {
-      await this.failStart(generation, context, 'resume', error);
+      this.failStart(generation, context, 'resume', error);
       return;
     }
 
-    if (generation !== this.generation) {
-      await this.suspendAfterStaleResume(context);
+    const start: PendingStartOperation = {
+      context,
+      resume,
+    };
+    this.pendingStart = start;
+
+    try {
+      await resume;
+    } catch (error) {
+      if (this.pendingStart === start) {
+        this.pendingStart = undefined;
+        this.failStart(generation, context, 'resume', error);
+      }
+
+      return;
+    }
+
+    if (this.pendingStart !== start) {
+      return;
+    }
+
+    this.pendingStart = undefined;
+
+    if (
+      generation !== this.generation ||
+      context !== this.context ||
+      this.pendingTeardown !== undefined ||
+      this.state === 'disposed'
+    ) {
       return;
     }
 
@@ -163,7 +220,7 @@ class DefaultResonanceEngine implements ResonanceEngine {
     try {
       graph = scheduleResonanceGraph(context, score);
     } catch (error) {
-      await this.failStart(generation, context, 'schedule', error);
+      this.failStart(generation, context, 'schedule', error);
       return;
     }
 
@@ -179,19 +236,11 @@ class DefaultResonanceEngine implements ResonanceEngine {
       return Promise.resolve();
     }
 
-    const pendingStop = this.pendingStop;
-
-    if (pendingStop !== undefined) {
-      if (reason === 'field-change' && pendingStop.reason !== 'field-change') {
-        pendingStop.reason = reason;
-        this.emit({ state: 'stopping', reason });
-      }
-
-      return pendingStop.promise;
+    if (this.pendingTeardown !== undefined) {
+      return this.promoteTeardown(this.pendingTeardown, reason, 'fade');
     }
 
-    const wasStarting = this.currentState === 'starting';
-    const generation = ++this.generation;
+    const start = this.pendingStart;
     const graph = this.graph;
     const context = this.context;
 
@@ -200,7 +249,7 @@ class DefaultResonanceEngine implements ResonanceEngine {
       this.completionTimer = undefined;
     }
 
-    if (context === undefined || (graph === undefined && !wasStarting)) {
+    if (context === undefined || (graph === undefined && start === undefined)) {
       if (reason === 'field-change') {
         this.emit({ state: 'idle', reason });
       }
@@ -208,7 +257,7 @@ class DefaultResonanceEngine implements ResonanceEngine {
       return Promise.resolve();
     }
 
-    return this.beginPendingStop(generation, context, graph, reason);
+    return this.beginTeardown(context, graph, start, reason, 'fade');
   }
 
   async setDocumentHidden(hidden: boolean): Promise<void> {
@@ -240,9 +289,16 @@ class DefaultResonanceEngine implements ResonanceEngine {
       this.completionTimer = undefined;
     }
 
-    const pendingStop = this.claimPendingStop();
-    const graph = pendingStop === undefined ? this.graph : pendingStop.graph;
-    const context = pendingStop?.context ?? this.context;
+    const teardown = this.pendingTeardown;
+    this.pendingTeardown = undefined;
+    this.pendingStart = undefined;
+
+    if (teardown !== undefined) {
+      this.releaseTeardownDelay(teardown);
+    }
+
+    const graph = teardown?.graph ?? this.graph;
+    const context = teardown?.context ?? this.context;
     this.graph = undefined;
 
     if (context !== undefined) {
@@ -251,7 +307,7 @@ class DefaultResonanceEngine implements ResonanceEngine {
 
     if (graph !== undefined) {
       try {
-        if (pendingStop === undefined || !pendingStop.fadeStarted) {
+        if (teardown === undefined || !teardown.fadeStarted) {
           graph.fadeAndStop(0);
         }
       } catch {
@@ -265,14 +321,11 @@ class DefaultResonanceEngine implements ResonanceEngine {
       }
     }
 
+    teardown?.resolve();
     this.emit({ state: 'disposed' });
 
     if (context !== undefined) {
-      try {
-        await context.close();
-      } catch {
-        // Disposal is terminal and remains contained if the browser close fails.
-      }
+      await this.containClose(context);
     }
   }
 
@@ -281,228 +334,208 @@ class DefaultResonanceEngine implements ResonanceEngine {
     this.options.onTransition(transition);
   }
 
-  private async complete(
+  private complete(
     generation: number,
     context: AudioContextLike,
     graph: ScheduledResonanceGraph,
-  ): Promise<void> {
+  ): void {
     if (
       generation !== this.generation ||
       context !== this.context ||
-      graph !== this.graph
+      graph !== this.graph ||
+      this.pendingTeardown !== undefined
     ) {
       return;
     }
 
     this.completionTimer = undefined;
-    this.graph = undefined;
-
-    try {
-      graph.disconnect();
-      await this.suspendContext(context);
-    } catch (error) {
-      await this.failCleanup(generation, context, error, graph);
-      return;
-    }
-
-    if (generation !== this.generation || context !== this.context) {
-      return;
-    }
-
-    this.emit({ state: 'idle', reason: 'completed' });
+    void this.beginTeardown(context, graph, undefined, 'completed', 'complete');
   }
 
-  private async suspendAfterStaleResume(
-    context: AudioContextLike,
-  ): Promise<void> {
-    const generation = this.generation;
-
-    if (
-      context !== this.context ||
-      this.graph !== undefined ||
-      this.currentState !== 'idle' ||
-      context.state !== 'running'
-    ) {
-      return;
-    }
-
-    try {
-      await this.suspendContext(context);
-    } catch {
-      // A stale request must not surface a failure into the current generation.
-    }
-
-    if (generation !== this.generation) {
-      return;
-    }
-  }
-
-  private beginPendingStop(
-    generation: number,
+  private beginTeardown(
     context: AudioContextLike,
     graph: ScheduledResonanceGraph | undefined,
-    reason: ResonanceStopReason,
+    start: PendingStartOperation | undefined,
+    reason: TeardownReason,
+    mode: PendingTeardownOperation['mode'],
   ): Promise<void> {
-    let resolveStop!: () => void;
-    let rejectStop!: (error: unknown) => void;
-    const promise = new Promise<void>((resolve, reject) => {
-      resolveStop = resolve;
-      rejectStop = reject;
+    const current = this.pendingTeardown;
+
+    if (current !== undefined) {
+      return this.promoteTeardown(current, reason, mode);
+    }
+
+    let resolveTeardown!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      resolveTeardown = resolve;
     });
-    let resolveClaim!: () => void;
-    const claimed = new Promise<void>((resolve) => {
-      resolveClaim = resolve;
-    });
-    const pendingStop: PendingStopOperation = {
-      generation,
+    ++this.generation;
+    const teardown: PendingTeardownOperation = {
       context,
       graph,
+      start,
       reason,
+      mode,
       promise,
-      resolve: resolveStop,
-      reject: rejectStop,
-      claimed,
-      resolveClaim,
+      resolve: resolveTeardown,
       fadeStarted: false,
+      graphDisconnected: false,
+      suspendStarted: false,
       timer: undefined,
       releaseDelay: undefined,
     };
 
-    this.pendingStop = pendingStop;
-    this.graph = undefined;
-    this.emit({ state: 'stopping', reason });
+    if (this.pendingStart === start) {
+      this.pendingStart = undefined;
+    }
 
-    void this.runPendingStop(pendingStop).then(
-      pendingStop.resolve,
-      pendingStop.reject,
-    );
+    if (this.graph === graph) {
+      this.graph = undefined;
+    }
 
-    return pendingStop.promise;
+    this.pendingTeardown = teardown;
+
+    if (reason === 'user' || reason === 'field-change') {
+      this.emit({ state: 'stopping', reason });
+    }
+
+    void this.runTeardown(teardown).catch((error: unknown) => {
+      this.failTeardown(teardown, error);
+    });
+    return promise;
   }
 
-  private async runPendingStop(
-    pendingStop: PendingStopOperation,
+  private promoteTeardown(
+    teardown: PendingTeardownOperation,
+    reason: TeardownReason,
+    mode: PendingTeardownOperation['mode'],
   ): Promise<void> {
-    const { generation, context, graph } = pendingStop;
+    if (teardown !== this.pendingTeardown) {
+      return teardown.promise;
+    }
 
-    if (pendingStop !== this.pendingStop) {
+    const previousReason = teardown.reason;
+
+    if (TEARDOWN_PRECEDENCE[reason] > TEARDOWN_PRECEDENCE[previousReason]) {
+      teardown.reason = reason;
+    }
+
+    if (mode === 'immediate' && teardown.mode !== 'immediate') {
+      teardown.mode = mode;
+      this.releaseTeardownDelay(teardown);
+    }
+
+    if (
+      (reason === 'user' || reason === 'field-change') &&
+      (previousReason === 'completed' ||
+        (previousReason === 'user' && reason === 'field-change'))
+    ) {
+      this.emit({ state: 'stopping', reason });
+    }
+
+    return teardown.promise;
+  }
+
+  private async runTeardown(teardown: PendingTeardownOperation): Promise<void> {
+    const { context, start } = teardown;
+
+    if (start !== undefined) {
+      return start.resume.then(
+        () => this.continueTeardown(teardown),
+        () => {
+          if (teardown !== this.pendingTeardown) {
+            return;
+          }
+
+          this.detachContext(context);
+          void this.containClose(context);
+          this.finishTeardown(teardown);
+        },
+      );
+    }
+
+    await this.continueTeardown(teardown);
+  }
+
+  private async continueTeardown(
+    teardown: PendingTeardownOperation,
+  ): Promise<void> {
+    const { context, graph } = teardown;
+
+    if (teardown !== this.pendingTeardown) {
       return;
     }
 
     if (graph !== undefined) {
-      pendingStop.fadeStarted = true;
-
-      try {
+      if (teardown.mode === 'fade') {
+        teardown.fadeStarted = true;
         graph.fadeAndStop(0.12);
-      } catch (error) {
-        this.claimPendingStop();
-        await this.failCleanup(generation, context, error, graph);
-        return;
+        await this.waitForTeardownFade(teardown);
+
+        if (teardown !== this.pendingTeardown) {
+          return;
+        }
+      } else if (teardown.mode === 'immediate' && !teardown.fadeStarted) {
+        teardown.fadeStarted = true;
+        graph.fadeAndStop(0);
       }
 
-      if (pendingStop !== this.pendingStop) {
-        return;
-      }
-
-      await this.waitForPendingStop(pendingStop);
-
-      if (pendingStop !== this.pendingStop) {
-        return;
-      }
-
-      try {
-        graph.disconnect();
-      } catch (error) {
-        this.claimPendingStop();
-        await this.failCleanup(generation, context, error, graph);
-        return;
-      }
+      graph.disconnect();
+      teardown.graphDisconnected = true;
     }
 
-    if (
-      pendingStop !== this.pendingStop ||
-      generation !== this.generation ||
-      context !== this.context
-    ) {
+    if (teardown !== this.pendingTeardown || context !== this.context) {
       return;
     }
 
-    const suspendOutcome = await this.waitForPendingSuspend(pendingStop);
+    teardown.suspendStarted = true;
+    let suspension: Promise<void>;
 
-    if (suspendOutcome.status === 'claimed') {
+    try {
+      suspension = this.beginSuspend(context);
+    } catch (error) {
+      this.consumeExpectedSuspension(context);
+      this.failTeardown(teardown, error);
       return;
     }
 
-    if (
-      pendingStop !== this.pendingStop ||
-      generation !== this.generation ||
-      context !== this.context
-    ) {
-      return;
-    }
-
-    if (suspendOutcome.status === 'rejected') {
-      this.claimPendingStop();
-      await this.failCleanup(generation, context, suspendOutcome.error);
-      return;
-    }
-
-    this.pendingStop = undefined;
-    this.emit({ state: 'idle', reason: pendingStop.reason });
-  }
-
-  private waitForPendingSuspend(
-    pendingStop: PendingStopOperation,
-  ): Promise<PendingSuspendOutcome> {
-    const suspension = this.suspendContext(pendingStop.context).then(
-      (): PendingSuspendOutcome => ({ status: 'resolved' }),
-      (error: unknown): PendingSuspendOutcome => ({
-        status: 'rejected',
-        error,
-      }),
+    return suspension.then(
+      () => {
+        this.finishTeardown(teardown);
+      },
+      (error: unknown) => {
+        this.consumeExpectedSuspension(context);
+        this.failTeardown(teardown, error);
+      },
     );
-    const claimed = pendingStop.claimed.then((): PendingSuspendOutcome => ({
-      status: 'claimed',
-    }));
-
-    return Promise.race([suspension, claimed]);
   }
 
-  private waitForPendingStop(pendingStop: PendingStopOperation): Promise<void> {
+  private waitForTeardownFade(
+    teardown: PendingTeardownOperation,
+  ): Promise<void> {
     return new Promise<void>((resolve) => {
       const releaseDelay = (): void => {
-        if (pendingStop.releaseDelay !== releaseDelay) {
+        if (teardown.releaseDelay !== releaseDelay) {
           return;
         }
 
-        pendingStop.releaseDelay = undefined;
-        pendingStop.timer = undefined;
+        teardown.releaseDelay = undefined;
+        teardown.timer = undefined;
         resolve();
       };
 
-      pendingStop.releaseDelay = releaseDelay;
-      pendingStop.timer = globalThis.setTimeout(releaseDelay, 120);
+      teardown.releaseDelay = releaseDelay;
+      teardown.timer = globalThis.setTimeout(releaseDelay, 120);
     });
   }
 
-  private claimPendingStop(): PendingStopOperation | undefined {
-    const pendingStop = this.pendingStop;
-
-    if (pendingStop === undefined) {
-      return undefined;
+  private releaseTeardownDelay(teardown: PendingTeardownOperation): void {
+    if (teardown.timer !== undefined) {
+      globalThis.clearTimeout(teardown.timer);
+      teardown.timer = undefined;
     }
 
-    this.pendingStop = undefined;
-    pendingStop.resolveClaim();
-    pendingStop.resolve();
-
-    if (pendingStop.timer !== undefined) {
-      globalThis.clearTimeout(pendingStop.timer);
-      pendingStop.timer = undefined;
-    }
-
-    pendingStop.releaseDelay?.();
-    return pendingStop;
+    teardown.releaseDelay?.();
   }
 
   private async cancelImmediately(
@@ -516,89 +549,68 @@ class DefaultResonanceEngine implements ResonanceEngine {
       return;
     }
 
-    const generation = ++this.generation;
-    const pendingStop = this.claimPendingStop();
-    const context = pendingStop?.context ?? this.context;
-    const graph = pendingStop === undefined ? this.graph : pendingStop.graph;
+    const teardown = this.pendingTeardown;
+
+    if (teardown !== undefined) {
+      await this.promoteTeardown(teardown, reason, 'immediate');
+      return;
+    }
+
+    const context = this.context;
+
+    if (context === undefined) {
+      return;
+    }
 
     if (this.completionTimer !== undefined) {
       globalThis.clearTimeout(this.completionTimer);
       this.completionTimer = undefined;
     }
 
-    this.graph = undefined;
-
-    if (graph !== undefined) {
-      try {
-        if (pendingStop === undefined || !pendingStop.fadeStarted) {
-          graph.fadeAndStop(0);
-        }
-
-        graph.disconnect();
-      } catch (error) {
-        if (context !== undefined) {
-          await this.failCleanup(generation, context, error, graph);
-        }
-
-        return;
-      }
-    }
-
-    if (context !== undefined) {
-      try {
-        await this.suspendContext(context);
-      } catch (error) {
-        await this.failCleanup(generation, context, error);
-        return;
-      }
-    }
-
-    if (
-      generation !== this.generation ||
-      (context !== undefined && context !== this.context)
-    ) {
-      return;
-    }
-
-    this.emit({ state: 'idle', reason });
+    await this.beginTeardown(
+      context,
+      this.graph,
+      this.pendingStart,
+      reason,
+      'immediate',
+    );
   }
 
-  private async failStart(
+  private failStart(
     generation: number,
     context: AudioContextLike,
     phase: 'resume' | 'schedule',
     error: unknown,
-  ): Promise<void> {
-    if (generation !== this.generation || context !== this.context) {
+  ): void {
+    if (
+      generation !== this.generation ||
+      context !== this.context ||
+      this.pendingTeardown !== undefined
+    ) {
       return;
     }
 
     this.detachContext(context);
+    void this.containClose(context);
 
-    try {
-      await context.close();
-    } catch {
-      // Preserve and report the original start failure.
+    if (this.currentState !== 'disposed') {
+      this.emit({ state: 'failed', phase, error });
     }
-
-    if (generation !== this.generation || this.currentState === 'disposed') {
-      return;
-    }
-
-    this.emit({ state: 'failed', phase, error });
   }
 
-  private async failCleanup(
-    generation: number,
-    context: AudioContextLike,
+  private failTeardown(
+    teardown: PendingTeardownOperation,
     error: unknown,
-    graph?: ScheduledResonanceGraph,
-  ): Promise<void> {
-    if (generation !== this.generation || context !== this.context) {
+  ): void {
+    if (teardown !== this.pendingTeardown) {
       return;
     }
 
-    if (graph !== undefined) {
+    this.pendingTeardown = undefined;
+    this.releaseTeardownDelay(teardown);
+    const { context, graph } = teardown;
+
+    if (graph !== undefined && !teardown.graphDisconnected) {
       try {
         graph.disconnect();
       } catch {
@@ -607,30 +619,40 @@ class DefaultResonanceEngine implements ResonanceEngine {
     }
 
     this.detachContext(context);
+    void this.containClose(context);
+    teardown.resolve();
 
-    try {
-      await context.close();
-    } catch {
-      // Preserve the original cleanup failure.
+    if (this.currentState !== 'disposed') {
+      this.emit({ state: 'failed', phase: 'cleanup', error });
     }
+  }
 
-    if (generation !== this.generation || this.currentState === 'disposed') {
+  private finishTeardown(teardown: PendingTeardownOperation): void {
+    if (teardown !== this.pendingTeardown) {
       return;
     }
 
-    this.emit({ state: 'failed', phase: 'cleanup', error });
+    this.pendingTeardown = undefined;
+    teardown.resolve();
+    this.emit({ state: 'idle', reason: teardown.reason });
   }
 
-  private async suspendContext(context: AudioContextLike): Promise<void> {
-    const expectedCount = this.expectedSuspensions.get(context) ?? 0;
-    this.expectedSuspensions.set(context, expectedCount + 1);
+  private containClose(context: AudioContextLike): Promise<void> {
+    let close: Promise<void>;
 
     try {
-      await context.suspend();
-    } catch (error) {
-      this.consumeExpectedSuspension(context);
-      throw error;
+      close = context.close();
+    } catch {
+      return Promise.resolve();
     }
+
+    return settleNativeOperation(close).then(() => undefined);
+  }
+
+  private beginSuspend(context: AudioContextLike): Promise<void> {
+    const expectedCount = this.expectedSuspensions.get(context) ?? 0;
+    this.expectedSuspensions.set(context, expectedCount + 1);
+    return context.suspend();
   }
 
   private consumeExpectedSuspension(context: AudioContextLike): boolean {
@@ -679,33 +701,35 @@ class DefaultResonanceEngine implements ResonanceEngine {
       return;
     }
 
-    const pendingStop =
-      this.pendingStop?.context === context
-        ? this.claimPendingStop()
-        : undefined;
-    const graph = pendingStop === undefined ? this.graph : pendingStop.graph;
-
-    if (contextState === 'closed') {
-      this.detachContext(context);
-    }
-
     if (this.interruptedContexts.has(context)) {
       return;
     }
 
     this.interruptedContexts.add(context);
     ++this.generation;
+    const teardown =
+      this.pendingTeardown?.context === context
+        ? this.pendingTeardown
+        : undefined;
+    const start = this.pendingStart;
+    const graph = teardown?.graph ?? this.graph;
 
     if (this.completionTimer !== undefined) {
       globalThis.clearTimeout(this.completionTimer);
       this.completionTimer = undefined;
     }
 
+    this.pendingStart = undefined;
     this.graph = undefined;
 
-    if (graph !== undefined) {
+    if (teardown !== undefined) {
+      this.pendingTeardown = undefined;
+      this.releaseTeardownDelay(teardown);
+    }
+
+    if (graph !== undefined && !teardown?.graphDisconnected) {
       try {
-        if (pendingStop === undefined || !pendingStop.fadeStarted) {
+        if (teardown === undefined || !teardown.fadeStarted) {
           graph.fadeAndStop(0);
         }
       } catch {
@@ -714,11 +738,27 @@ class DefaultResonanceEngine implements ResonanceEngine {
 
       try {
         graph.disconnect();
+        if (teardown !== undefined) {
+          teardown.graphDisconnected = true;
+        }
       } catch {
         // State interruption remains the user-relevant failure.
       }
     }
 
+    if (
+      contextState === 'closed' ||
+      teardown?.suspendStarted === true ||
+      start?.context === context
+    ) {
+      this.detachContext(context);
+
+      if (contextState !== 'closed') {
+        void this.containClose(context);
+      }
+    }
+
+    teardown?.resolve();
     this.emit({ state: 'idle', reason: 'interrupted' });
   }
 }

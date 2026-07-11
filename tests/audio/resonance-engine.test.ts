@@ -90,6 +90,88 @@ class DeferredSuspendAudioContext extends FakeAudioContext {
   }
 }
 
+interface DeferredEffect {
+  readonly promise: Promise<void>;
+  readonly resolve: () => void;
+  readonly reject: (error: unknown) => void;
+}
+
+function createDeferredEffect(): DeferredEffect {
+  let resolveEffect!: () => void;
+  let rejectEffect!: (error: unknown) => void;
+  const promise = new Promise<void>((resolve, reject) => {
+    resolveEffect = resolve;
+    rejectEffect = reject;
+  });
+
+  return { promise, resolve: resolveEffect, reject: rejectEffect };
+}
+
+class DeferredEffectAudioContext extends FakeAudioContext {
+  private readonly suspensions: DeferredEffect[] = [];
+  private readonly closures: DeferredEffect[] = [];
+
+  override suspend(): Promise<void> {
+    this.lifecycleCalls.push({ operation: 'suspend', time: this.currentTime });
+    const suspension = createDeferredEffect();
+    this.suspensions.push(suspension);
+
+    return suspension.promise.then(() => {
+      this.emitStateChange('suspended');
+    });
+  }
+
+  override close(): Promise<void> {
+    this.lifecycleCalls.push({ operation: 'close', time: this.currentTime });
+    const closure = createDeferredEffect();
+    this.closures.push(closure);
+
+    return closure.promise.then(() => {
+      this.emitStateChange('closed');
+    });
+  }
+
+  resolveSuspend(index = 0): void {
+    this.suspensions[index]!.resolve();
+  }
+
+  rejectSuspend(error: unknown, index = 0): void {
+    this.suspensions[index]!.reject(error);
+  }
+
+  resolveClose(index = 0): void {
+    this.closures[index]!.resolve();
+  }
+
+  rejectClose(error: unknown, index = 0): void {
+    this.closures[index]!.reject(error);
+  }
+}
+
+class DeferredResumeAndEffectsAudioContext extends DeferredEffectAudioContext {
+  private readonly pendingResume = createDeferredEffect();
+
+  constructor() {
+    super(0, 'suspended');
+  }
+
+  override resume(): Promise<void> {
+    this.lifecycleCalls.push({ operation: 'resume', time: this.currentTime });
+
+    return this.pendingResume.promise.then(() => {
+      this.emitStateChange('running');
+    });
+  }
+
+  resolveResume(): void {
+    this.pendingResume.resolve();
+  }
+
+  rejectResume(error: unknown): void {
+    this.pendingResume.reject(error);
+  }
+}
+
 class RejectingSuspendAudioContext extends FakeAudioContext {
   readonly suspendError = new Error('Suspend failed.');
 
@@ -516,7 +598,7 @@ describe('createResonanceEngine', () => {
     expect(transitions).toHaveBeenCalledTimes(transitionCount);
   });
 
-  it('settles a pending native suspend when hidden claims cleanup', async () => {
+  it('keeps hidden cleanup owned until a pending native suspend settles', async () => {
     vi.useFakeTimers();
 
     for (const outcome of ['resolve', 'reject'] as const) {
@@ -527,16 +609,12 @@ describe('createResonanceEngine', () => {
         stopSettled = true;
       });
 
-      await engine.setDocumentHidden(true);
+      const hiding = engine.setDocumentHidden(true);
       await Promise.resolve();
       await Promise.resolve();
 
-      expect(stopSettled).toBe(true);
-      expect(engine.state).toBe('idle');
-      expect(transitions).toHaveBeenLastCalledWith({
-        state: 'idle',
-        reason: 'hidden',
-      });
+      expect(stopSettled).toBe(false);
+      expect(engine.state).toBe('stopping');
       expect(
         context.createdNodes.every(
           ({ disconnectCalls }) => disconnectCalls.length === 1,
@@ -545,11 +623,21 @@ describe('createResonanceEngine', () => {
       const transitionCount = transitions.mock.calls.length;
 
       context.settleFirstSuspend(outcome);
+      await Promise.all([stopping, hiding]);
       await Promise.resolve();
       await Promise.resolve();
 
-      expect(engine.state).toBe('idle');
-      expect(transitions).toHaveBeenCalledTimes(transitionCount);
+      expect(engine.state).toBe(outcome === 'resolve' ? 'idle' : 'failed');
+      expect(transitions).toHaveBeenCalledTimes(transitionCount + 1);
+      expect(transitions).toHaveBeenLastCalledWith(
+        outcome === 'resolve'
+          ? { state: 'idle', reason: 'hidden' }
+          : {
+              state: 'failed',
+              phase: 'cleanup',
+              error: context.suspendError,
+            },
+      );
     }
   });
 
@@ -640,22 +728,20 @@ describe('createResonanceEngine', () => {
     expect(engine.state).toBe('starting');
     expect(context.oscillators).toHaveLength(0);
 
-    await engine.stop('user');
+    const stopping = engine.stop('user');
 
-    expect(engine.state).toBe('idle');
+    expect(engine.state).toBe('stopping');
     expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
       'resume',
-      'suspend',
     ]);
 
     context.resolveResume();
-    await playing;
+    await Promise.all([playing, stopping]);
 
     expect(context.oscillators).toHaveLength(0);
     expect(context.state).toBe('suspended');
     expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
       'resume',
-      'suspend',
       'suspend',
     ]);
     expect(transitions.mock.calls.map(([transition]) => transition)).toEqual([
@@ -731,9 +817,9 @@ describe('createResonanceEngine', () => {
     });
     const playing = engine.play(SCORE);
 
-    await engine.setDocumentHidden(true);
+    const hiding = engine.setDocumentHidden(true);
     context.resolveResume();
-    await playing;
+    await Promise.all([playing, hiding]);
     await engine.setDocumentHidden(false);
 
     expect(context.oscillators).toHaveLength(0);
@@ -1166,7 +1252,7 @@ describe('createResonanceEngine', () => {
     ).toBe(true);
   });
 
-  it('guards a stale completion continuation from a newer generation', async () => {
+  it('settles completion suspension before accepting a newer generation', async () => {
     vi.useFakeTimers();
     const context = new DeferredSuspendAudioContext();
     const transitions = vi.fn();
@@ -1178,11 +1264,14 @@ describe('createResonanceEngine', () => {
 
     vi.advanceTimersByTime(7_000);
     await Promise.resolve();
-    await engine.stop('field-change');
+    const fieldChange = engine.stop('field-change');
     await engine.play(SCORE);
+
+    expect(context.oscillators).toHaveLength(5);
+
     context.resolveSuspend();
-    await Promise.resolve();
-    await Promise.resolve();
+    await fieldChange;
+    await engine.play(SCORE);
 
     expect(engine.state).toBe('playing');
     expect(context.oscillators).toHaveLength(10);
@@ -1197,6 +1286,333 @@ describe('createResonanceEngine', () => {
           transition.state === 'idle' && transition.reason === 'completed',
       ),
     ).toBe(false);
+  });
+
+  it('lets user stop own a natural completion whose suspension is pending', async () => {
+    vi.useFakeTimers();
+    const context = new DeferredEffectAudioContext(0, 'running');
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory: () => context,
+      onTransition: transitions,
+    });
+    await engine.play(SCORE);
+
+    vi.advanceTimersByTime(7_000);
+    await Promise.resolve();
+
+    expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
+      'suspend',
+    ]);
+    expect(context.state).toBe('running');
+
+    const stopping = engine.stop('user');
+    let stopSettled = false;
+    void stopping.then(() => {
+      stopSettled = true;
+    });
+    await Promise.resolve();
+
+    expect(engine.state).toBe('stopping');
+    expect(stopSettled).toBe(false);
+
+    context.resolveSuspend();
+    await stopping;
+
+    expect(context.state).toBe('suspended');
+    expect(engine.state).toBe('idle');
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'idle',
+      reason: 'user',
+    });
+  });
+
+  it('blocks replay while field change joins natural-completion suspension', async () => {
+    vi.useFakeTimers();
+    const context = new DeferredEffectAudioContext(0, 'running');
+    const contextFactory = vi.fn(() => context);
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory,
+      onTransition: transitions,
+    });
+    await engine.play(SCORE);
+
+    vi.advanceTimersByTime(7_000);
+    await Promise.resolve();
+    const fieldChange = engine.stop('field-change');
+    const prematureReplay = engine.play(SCORE);
+    await prematureReplay;
+
+    expect(engine.state).toBe('stopping');
+    expect(context.oscillators).toHaveLength(5);
+
+    context.resolveSuspend();
+    await fieldChange;
+
+    expect(engine.state).toBe('idle');
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'idle',
+      reason: 'field-change',
+    });
+
+    await engine.play(SCORE);
+
+    expect(contextFactory).toHaveBeenCalledOnce();
+    expect(context.oscillators).toHaveLength(10);
+    expect(context.state).toBe('running');
+    expect(engine.state).toBe('playing');
+  });
+
+  it('blocks visible replay while hidden or persisted cancellation owns suspension', async () => {
+    for (const cancellation of ['hidden', 'pagehide-persisted'] as const) {
+      const context = new DeferredEffectAudioContext(0, 'running');
+      const transitions = vi.fn();
+      const engine = createResonanceEngine({
+        contextFactory: () => context,
+        onTransition: transitions,
+      });
+      await engine.play(SCORE);
+
+      const cancelling =
+        cancellation === 'hidden'
+          ? engine.setDocumentHidden(true)
+          : engine.pageHide(true);
+      await Promise.resolve();
+
+      if (cancellation === 'hidden') {
+        await engine.setDocumentHidden(false);
+      }
+
+      const fieldChange = engine.stop('field-change');
+      await engine.play(SCORE);
+
+      expect(engine.state).not.toBe('idle');
+      expect(context.oscillators).toHaveLength(5);
+
+      context.resolveSuspend();
+      await Promise.all([cancelling, fieldChange]);
+
+      expect(engine.state).toBe('idle');
+      expect(transitions).toHaveBeenLastCalledWith({
+        state: 'idle',
+        reason: cancellation,
+      });
+    }
+  });
+
+  it('orders cancelled resume before one retained-context suspension', async () => {
+    const context = new DeferredResumeAndEffectsAudioContext();
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory: () => context,
+      onTransition: transitions,
+    });
+
+    const playing = engine.play(SCORE);
+    const stopping = engine.stop('user');
+
+    expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
+      'resume',
+    ]);
+
+    context.resolveResume();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
+      'resume',
+      'suspend',
+    ]);
+    expect(context.state).toBe('running');
+    await engine.play(SCORE);
+    expect(context.oscillators).toHaveLength(0);
+
+    context.resolveSuspend();
+    await Promise.all([playing, stopping]);
+
+    expect(engine.state).toBe('idle');
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'idle',
+      reason: 'user',
+    });
+  });
+
+  it('does not start a second suspend when hidden joins an in-flight stop', async () => {
+    vi.useFakeTimers();
+    const context = new DeferredEffectAudioContext(0, 'running');
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory: () => context,
+      onTransition: transitions,
+    });
+    await engine.play(SCORE);
+
+    const stopping = engine.stop('user');
+    vi.advanceTimersByTime(120);
+    await Promise.resolve();
+    const hiding = engine.setDocumentHidden(true);
+    await Promise.resolve();
+
+    expect(
+      context.lifecycleCalls.filter(({ operation }) => operation === 'suspend'),
+    ).toHaveLength(1);
+
+    context.resolveSuspend();
+    await Promise.all([stopping, hiding]);
+
+    expect(engine.state).toBe('idle');
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'idle',
+      reason: 'hidden',
+    });
+  });
+
+  it('detaches after suspend rejection so deferred close cannot block retry', async () => {
+    vi.useFakeTimers();
+    const suspendError = new Error('Deferred suspension failed.');
+    const failedContext = new DeferredEffectAudioContext(0, 'running');
+    const retryContext = new FakeAudioContext(0, 'running');
+    const contexts = [failedContext, retryContext];
+    const contextFactory = vi.fn(() => contexts.shift()!);
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory,
+      onTransition: transitions,
+    });
+    await engine.play(SCORE);
+
+    const stopping = engine.stop('user');
+    vi.advanceTimersByTime(120);
+    await Promise.resolve();
+    failedContext.rejectSuspend(suspendError);
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(engine.state).toBe('failed');
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'failed',
+      phase: 'cleanup',
+      error: suspendError,
+    });
+    expect(
+      failedContext.lifecycleCalls.map(({ operation }) => operation),
+    ).toEqual(['suspend', 'close']);
+    await stopping;
+
+    await engine.play(SCORE);
+    const transitionCount = transitions.mock.calls.length;
+
+    expect(contextFactory).toHaveBeenCalledTimes(2);
+    expect(engine.state).toBe('playing');
+
+    failedContext.resolveClose();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(engine.state).toBe('playing');
+    expect(transitions).toHaveBeenCalledTimes(transitionCount);
+  });
+
+  it('cannot be stranded by stop or field change during deferred failure close', async () => {
+    for (const reason of ['user', 'field-change'] as const) {
+      const resumeError = new Error(`Resume failed before ${reason}.`);
+      const failedContext = new DeferredResumeAndEffectsAudioContext();
+      const retryContext = new FakeAudioContext(0, 'running');
+      const contexts = [failedContext, retryContext];
+      const contextFactory = vi.fn(() => contexts.shift()!);
+      const transitions = vi.fn();
+      const engine = createResonanceEngine({
+        contextFactory,
+        onTransition: transitions,
+      });
+      let playSettled = false;
+      const failedPlay = engine.play(SCORE);
+      void failedPlay.then(() => {
+        playSettled = true;
+      });
+
+      failedContext.rejectResume(resumeError);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(playSettled).toBe(true);
+      expect(engine.state).toBe('failed');
+      expect(
+        failedContext.lifecycleCalls.map(({ operation }) => operation),
+      ).toEqual(['resume', 'close']);
+
+      await engine.stop(reason);
+
+      expect(engine.state).toBe(reason === 'user' ? 'failed' : 'idle');
+      await engine.play(SCORE);
+      const transitionCount = transitions.mock.calls.length;
+
+      expect(contextFactory).toHaveBeenCalledTimes(2);
+      expect(engine.state).toBe('playing');
+
+      failedContext.resolveClose();
+      await failedPlay;
+      await Promise.resolve();
+
+      expect(engine.state).toBe('playing');
+      expect(transitions).toHaveBeenCalledTimes(transitionCount);
+    }
+  });
+
+  it('keeps disposal terminal across pending resume and suspend rejection', async () => {
+    vi.useFakeTimers();
+
+    const resumeContext = new DeferredResumeAndEffectsAudioContext();
+    const resumeTransitions = vi.fn();
+    const resumeEngine = createResonanceEngine({
+      contextFactory: () => resumeContext,
+      onTransition: resumeTransitions,
+    });
+    const pendingPlay = resumeEngine.play(SCORE);
+    const resumeDisposal = resumeEngine.dispose();
+    const resumeTransitionCount = resumeTransitions.mock.calls.length;
+
+    resumeContext.rejectResume(new Error('Late resume rejection.'));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(resumeEngine.state).toBe('disposed');
+    expect(resumeTransitions).toHaveBeenCalledTimes(resumeTransitionCount);
+
+    resumeContext.rejectClose(new Error('Late close rejection.'));
+    await Promise.all([pendingPlay, resumeDisposal]);
+
+    expect(resumeEngine.state).toBe('disposed');
+    expect(resumeTransitions).toHaveBeenCalledTimes(resumeTransitionCount);
+
+    const suspendContext = new DeferredEffectAudioContext(0, 'running');
+    const suspendTransitions = vi.fn();
+    const suspendEngine = createResonanceEngine({
+      contextFactory: () => suspendContext,
+      onTransition: suspendTransitions,
+    });
+    await suspendEngine.play(SCORE);
+    const stopping = suspendEngine.stop('user');
+    vi.advanceTimersByTime(120);
+    await Promise.resolve();
+    const suspendDisposal = suspendEngine.dispose();
+    const suspendTransitionCount = suspendTransitions.mock.calls.length;
+
+    suspendContext.rejectSuspend(new Error('Late suspend rejection.'));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(suspendEngine.state).toBe('disposed');
+    expect(suspendTransitions).toHaveBeenCalledTimes(suspendTransitionCount);
+
+    suspendContext.resolveClose();
+    await Promise.all([stopping, suspendDisposal]);
+
+    expect(suspendEngine.state).toBe('disposed');
+    expect(suspendTransitions).toHaveBeenCalledTimes(suspendTransitionCount);
   });
 
   it('contains cleanup rejection and reports the cleanup phase', async () => {
