@@ -1,4 +1,7 @@
-import type { ResonanceScore } from '../core/resonance';
+import {
+  RESONANCE_DURATION_SECONDS,
+  type ResonanceScore,
+} from '../core/resonance';
 import type { AudioContextFactory, AudioContextLike } from './audio-context';
 import {
   scheduleResonanceGraph,
@@ -46,11 +49,27 @@ export interface ResonanceEngineOptions {
   readonly onTransition: (transition: ResonanceTransition) => void;
 }
 
+type ResonanceStopReason = 'user' | 'field-change';
+
+interface PendingStopOperation {
+  readonly generation: number;
+  readonly context: AudioContextLike;
+  readonly graph: ScheduledResonanceGraph | undefined;
+  reason: ResonanceStopReason;
+  readonly promise: Promise<void>;
+  readonly resolve: () => void;
+  readonly reject: (error: unknown) => void;
+  fadeStarted: boolean;
+  timer: ReturnType<typeof globalThis.setTimeout> | undefined;
+  releaseDelay: (() => void) | undefined;
+}
+
 class DefaultResonanceEngine implements ResonanceEngine {
   private currentState: ResonanceEngineState = 'idle';
   private generation = 0;
   private context: AudioContextLike | undefined;
   private graph: ScheduledResonanceGraph | undefined;
+  private pendingStop: PendingStopOperation | undefined;
   private completionTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
   private removeContextStateListener: (() => void) | undefined;
   private readonly expectedSuspensions = new WeakMap<
@@ -145,12 +164,23 @@ class DefaultResonanceEngine implements ResonanceEngine {
     this.emit({ state: 'playing' });
     this.completionTimer = globalThis.setTimeout(() => {
       void this.complete(generation, context, graph);
-    }, score.durationSeconds * 1_000);
+    }, RESONANCE_DURATION_SECONDS * 1_000);
   }
 
-  async stop(reason: 'user' | 'field-change'): Promise<void> {
+  stop(reason: ResonanceStopReason): Promise<void> {
     if (this.currentState === 'disposed') {
-      return;
+      return Promise.resolve();
+    }
+
+    const pendingStop = this.pendingStop;
+
+    if (pendingStop !== undefined) {
+      if (reason === 'field-change' && pendingStop.reason !== 'field-change') {
+        pendingStop.reason = reason;
+        this.emit({ state: 'stopping', reason });
+      }
+
+      return pendingStop.promise;
     }
 
     const wasStarting = this.currentState === 'starting';
@@ -163,64 +193,15 @@ class DefaultResonanceEngine implements ResonanceEngine {
       this.completionTimer = undefined;
     }
 
-    if (graph === undefined || context === undefined) {
-      if (wasStarting && context !== undefined) {
-        this.emit({ state: 'stopping', reason });
-
-        try {
-          await this.suspendContext(context);
-        } catch (error) {
-          await this.failCleanup(generation, context, error);
-          return;
-        }
-
-        if (generation === this.generation && context === this.context) {
-          this.emit({ state: 'idle', reason });
-        }
-      } else if (reason === 'field-change') {
+    if (context === undefined || (graph === undefined && !wasStarting)) {
+      if (reason === 'field-change') {
         this.emit({ state: 'idle', reason });
       }
 
-      return;
+      return Promise.resolve();
     }
 
-    this.graph = undefined;
-    this.emit({ state: 'stopping', reason });
-
-    try {
-      graph.fadeAndStop(0.12);
-    } catch (error) {
-      await this.failCleanup(generation, context, error, graph);
-      return;
-    }
-
-    await new Promise<void>((resolve) => {
-      globalThis.setTimeout(resolve, 120);
-    });
-
-    try {
-      graph.disconnect();
-    } catch (error) {
-      await this.failCleanup(generation, context, error, graph);
-      return;
-    }
-
-    if (generation !== this.generation || context !== this.context) {
-      return;
-    }
-
-    try {
-      await this.suspendContext(context);
-    } catch (error) {
-      await this.failCleanup(generation, context, error);
-      return;
-    }
-
-    if (generation !== this.generation || context !== this.context) {
-      return;
-    }
-
-    this.emit({ state: 'idle', reason });
+    return this.beginPendingStop(generation, context, graph, reason);
   }
 
   async setDocumentHidden(hidden: boolean): Promise<void> {
@@ -252,8 +233,9 @@ class DefaultResonanceEngine implements ResonanceEngine {
       this.completionTimer = undefined;
     }
 
-    const graph = this.graph;
-    const context = this.context;
+    const pendingStop = this.claimPendingStop();
+    const graph = pendingStop === undefined ? this.graph : pendingStop.graph;
+    const context = pendingStop?.context ?? this.context;
     this.graph = undefined;
 
     if (context !== undefined) {
@@ -262,7 +244,9 @@ class DefaultResonanceEngine implements ResonanceEngine {
 
     if (graph !== undefined) {
       try {
-        graph.fadeAndStop(0);
+        if (pendingStop === undefined || !pendingStop.fadeStarted) {
+          graph.fadeAndStop(0);
+        }
       } catch {
         // Continue terminal disposal even if the fade cannot be scheduled.
       }
@@ -346,6 +330,145 @@ class DefaultResonanceEngine implements ResonanceEngine {
     }
   }
 
+  private beginPendingStop(
+    generation: number,
+    context: AudioContextLike,
+    graph: ScheduledResonanceGraph | undefined,
+    reason: ResonanceStopReason,
+  ): Promise<void> {
+    let resolveStop!: () => void;
+    let rejectStop!: (error: unknown) => void;
+    const promise = new Promise<void>((resolve, reject) => {
+      resolveStop = resolve;
+      rejectStop = reject;
+    });
+    const pendingStop: PendingStopOperation = {
+      generation,
+      context,
+      graph,
+      reason,
+      promise,
+      resolve: resolveStop,
+      reject: rejectStop,
+      fadeStarted: false,
+      timer: undefined,
+      releaseDelay: undefined,
+    };
+
+    this.pendingStop = pendingStop;
+    this.graph = undefined;
+    this.emit({ state: 'stopping', reason });
+
+    void this.runPendingStop(pendingStop).then(
+      pendingStop.resolve,
+      pendingStop.reject,
+    );
+
+    return pendingStop.promise;
+  }
+
+  private async runPendingStop(
+    pendingStop: PendingStopOperation,
+  ): Promise<void> {
+    const { generation, context, graph } = pendingStop;
+
+    if (pendingStop !== this.pendingStop) {
+      return;
+    }
+
+    if (graph !== undefined) {
+      pendingStop.fadeStarted = true;
+
+      try {
+        graph.fadeAndStop(0.12);
+      } catch (error) {
+        this.claimPendingStop();
+        await this.failCleanup(generation, context, error, graph);
+        return;
+      }
+
+      if (pendingStop !== this.pendingStop) {
+        return;
+      }
+
+      await this.waitForPendingStop(pendingStop);
+
+      if (pendingStop !== this.pendingStop) {
+        return;
+      }
+
+      try {
+        graph.disconnect();
+      } catch (error) {
+        this.claimPendingStop();
+        await this.failCleanup(generation, context, error, graph);
+        return;
+      }
+    }
+
+    if (
+      pendingStop !== this.pendingStop ||
+      generation !== this.generation ||
+      context !== this.context
+    ) {
+      return;
+    }
+
+    try {
+      await this.suspendContext(context);
+    } catch (error) {
+      this.claimPendingStop();
+      await this.failCleanup(generation, context, error);
+      return;
+    }
+
+    if (
+      pendingStop !== this.pendingStop ||
+      generation !== this.generation ||
+      context !== this.context
+    ) {
+      return;
+    }
+
+    this.pendingStop = undefined;
+    this.emit({ state: 'idle', reason: pendingStop.reason });
+  }
+
+  private waitForPendingStop(pendingStop: PendingStopOperation): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const releaseDelay = (): void => {
+        if (pendingStop.releaseDelay !== releaseDelay) {
+          return;
+        }
+
+        pendingStop.releaseDelay = undefined;
+        pendingStop.timer = undefined;
+        resolve();
+      };
+
+      pendingStop.releaseDelay = releaseDelay;
+      pendingStop.timer = globalThis.setTimeout(releaseDelay, 120);
+    });
+  }
+
+  private claimPendingStop(): PendingStopOperation | undefined {
+    const pendingStop = this.pendingStop;
+
+    if (pendingStop === undefined) {
+      return undefined;
+    }
+
+    this.pendingStop = undefined;
+
+    if (pendingStop.timer !== undefined) {
+      globalThis.clearTimeout(pendingStop.timer);
+      pendingStop.timer = undefined;
+    }
+
+    pendingStop.releaseDelay?.();
+    return pendingStop;
+  }
+
   private async cancelImmediately(
     reason: 'hidden' | 'pagehide-persisted',
   ): Promise<void> {
@@ -358,8 +481,9 @@ class DefaultResonanceEngine implements ResonanceEngine {
     }
 
     const generation = ++this.generation;
-    const context = this.context;
-    const graph = this.graph;
+    const pendingStop = this.claimPendingStop();
+    const context = pendingStop?.context ?? this.context;
+    const graph = pendingStop === undefined ? this.graph : pendingStop.graph;
 
     if (this.completionTimer !== undefined) {
       globalThis.clearTimeout(this.completionTimer);
@@ -370,7 +494,10 @@ class DefaultResonanceEngine implements ResonanceEngine {
 
     if (graph !== undefined) {
       try {
-        graph.fadeAndStop(0);
+        if (pendingStop === undefined || !pendingStop.fadeStarted) {
+          graph.fadeAndStop(0);
+        }
+
         graph.disconnect();
       } catch (error) {
         if (context !== undefined) {
@@ -516,17 +643,17 @@ class DefaultResonanceEngine implements ResonanceEngine {
       return;
     }
 
-    const wasActive =
-      this.currentState === 'starting' ||
-      this.currentState === 'playing' ||
-      this.currentState === 'stopping';
-    const graph = this.graph;
+    const pendingStop =
+      this.pendingStop?.context === context
+        ? this.claimPendingStop()
+        : undefined;
+    const graph = pendingStop === undefined ? this.graph : pendingStop.graph;
 
     if (contextState === 'closed') {
       this.detachContext(context);
     }
 
-    if (!wasActive || this.interruptedContexts.has(context)) {
+    if (this.interruptedContexts.has(context)) {
       return;
     }
 
@@ -542,7 +669,9 @@ class DefaultResonanceEngine implements ResonanceEngine {
 
     if (graph !== undefined) {
       try {
-        graph.fadeAndStop(0);
+        if (pendingStop === undefined || !pendingStop.fadeStarted) {
+          graph.fadeAndStop(0);
+        }
       } catch {
         // Continue disconnecting and surface the interruption transition once.
       }

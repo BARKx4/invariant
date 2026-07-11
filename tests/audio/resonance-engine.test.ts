@@ -249,6 +249,25 @@ describe('createResonanceEngine', () => {
     ).toHaveLength(1);
   });
 
+  it('uses the fixed seven-second completion contract for malformed scores', async () => {
+    vi.useFakeTimers();
+    const context = new FakeAudioContext(0, 'running');
+    const engine = createResonanceEngine({
+      contextFactory: () => context,
+      onTransition: vi.fn(),
+    });
+    const malformedScore = { ...SCORE, durationSeconds: 0.001 };
+
+    await engine.play(malformedScore);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(engine.state).toBe('playing');
+
+    await vi.advanceTimersByTimeAsync(6_999);
+
+    expect(engine.state).toBe('idle');
+  });
+
   it('fades for 120ms before disconnecting and suspending on user stop', async () => {
     vi.useFakeTimers();
     const context = new FakeAudioContext(0, 'running');
@@ -297,6 +316,152 @@ describe('createResonanceEngine', () => {
       { state: 'stopping', reason: 'user' },
       { state: 'idle', reason: 'user' },
     ]);
+  });
+
+  it('promotes an in-flight user stop without orphaning its cleanup', async () => {
+    vi.useFakeTimers();
+    const context = new FakeAudioContext(0, 'running');
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory: () => context,
+      onTransition: transitions,
+    });
+    await engine.play(SCORE);
+
+    const userStop = engine.stop('user');
+    const fieldStop = engine.stop('field-change');
+
+    await vi.advanceTimersByTimeAsync(120);
+    await Promise.all([userStop, fieldStop]);
+
+    expect(
+      context.createdNodes.every(
+        ({ disconnectCalls }) => disconnectCalls.length === 1,
+      ),
+    ).toBe(true);
+    expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
+      'suspend',
+    ]);
+    expect(engine.state).toBe('idle');
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'idle',
+      reason: 'field-change',
+    });
+  });
+
+  it('lets hidden cancellation immediately claim an in-flight stop', async () => {
+    vi.useFakeTimers();
+    const context = new FakeAudioContext(0, 'running');
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory: () => context,
+      onTransition: transitions,
+    });
+    await engine.play(SCORE);
+
+    const userStop = engine.stop('user');
+    await engine.setDocumentHidden(true);
+
+    expect(
+      context.createdNodes.every(
+        ({ disconnectCalls }) => disconnectCalls.length === 1,
+      ),
+    ).toBe(true);
+    expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
+      'suspend',
+    ]);
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'idle',
+      reason: 'hidden',
+    });
+    const transitionCount = transitions.mock.calls.length;
+
+    await vi.advanceTimersByTimeAsync(120);
+    await userStop;
+
+    expect(
+      context.createdNodes.every(
+        ({ disconnectCalls }) => disconnectCalls.length === 1,
+      ),
+    ).toBe(true);
+    expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
+      'suspend',
+    ]);
+    expect(transitions).toHaveBeenCalledTimes(transitionCount);
+  });
+
+  it('lets disposal immediately claim an in-flight stop', async () => {
+    vi.useFakeTimers();
+    const context = new FakeAudioContext(0, 'running');
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory: () => context,
+      onTransition: transitions,
+    });
+    await engine.play(SCORE);
+
+    const userStop = engine.stop('user');
+    await engine.dispose();
+
+    expect(
+      context.createdNodes.every(
+        ({ disconnectCalls }) => disconnectCalls.length === 1,
+      ),
+    ).toBe(true);
+    expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
+      'close',
+    ]);
+    expect(context.stateListenerRemovals).toHaveLength(1);
+    expect(engine.state).toBe('disposed');
+    const transitionCount = transitions.mock.calls.length;
+
+    await vi.advanceTimersByTimeAsync(120);
+    await userStop;
+
+    expect(
+      context.createdNodes.every(
+        ({ disconnectCalls }) => disconnectCalls.length === 1,
+      ),
+    ).toBe(true);
+    expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
+      'close',
+    ]);
+    expect(transitions).toHaveBeenCalledTimes(transitionCount);
+  });
+
+  it('lets external interruption immediately claim an in-flight stop', async () => {
+    vi.useFakeTimers();
+    const context = new FakeAudioContext(0, 'running');
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory: () => context,
+      onTransition: transitions,
+    });
+    await engine.play(SCORE);
+
+    const userStop = engine.stop('user');
+    context.emitStateChange('interrupted');
+
+    expect(
+      context.createdNodes.every(
+        ({ disconnectCalls }) => disconnectCalls.length === 1,
+      ),
+    ).toBe(true);
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'idle',
+      reason: 'interrupted',
+    });
+    const transitionCount = transitions.mock.calls.length;
+
+    await vi.advanceTimersByTimeAsync(120);
+    await userStop;
+
+    expect(
+      context.createdNodes.every(
+        ({ disconnectCalls }) => disconnectCalls.length === 1,
+      ),
+    ).toBe(true);
+    expect(transitions).toHaveBeenCalledTimes(transitionCount);
   });
 
   it('cancels a pending resume without allowing its stale continuation to play', async () => {
@@ -715,6 +880,39 @@ describe('createResonanceEngine', () => {
     const transitionCount = transitions.mock.calls.length;
     closedContext.emitStateChange('interrupted');
     expect(transitions).toHaveBeenCalledTimes(transitionCount);
+  });
+
+  it('reports an unexpected retained-context close after completion', async () => {
+    vi.useFakeTimers();
+    const closedContext = new FakeAudioContext(0, 'running');
+    const freshContext = new FakeAudioContext(0, 'running');
+    const contexts = [closedContext, freshContext];
+    const contextFactory = vi.fn(() => contexts.shift()!);
+    const transitions = vi.fn();
+    const engine = createResonanceEngine({
+      contextFactory,
+      onTransition: transitions,
+    });
+    await engine.play(SCORE);
+    await vi.advanceTimersByTimeAsync(7_000);
+
+    closedContext.emitStateChange('closed');
+
+    expect(engine.state).toBe('idle');
+    expect(transitions).toHaveBeenLastCalledWith({
+      state: 'idle',
+      reason: 'interrupted',
+    });
+    expect(closedContext.stateListenerRemovals).toHaveLength(1);
+    const transitionCount = transitions.mock.calls.length;
+    closedContext.emitStateChange('closed');
+    expect(transitions).toHaveBeenCalledTimes(transitionCount);
+
+    await engine.play(SCORE);
+
+    expect(contextFactory).toHaveBeenCalledTimes(2);
+    expect(freshContext.oscillators).toHaveLength(5);
+    expect(engine.state).toBe('playing');
   });
 
   it('does not mistake its own emitted suspension or close for interruption', async () => {
