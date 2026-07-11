@@ -723,41 +723,118 @@ describe('createResonanceEngine', () => {
     }
   });
 
-  it('cancels a pending resume without allowing its stale continuation to play', async () => {
+  it('abandons a pending resume immediately for every non-disposal cancellation', async () => {
+    const cases = [
+      { cancellation: 'user', lateResume: 'resolve' },
+      { cancellation: 'field-change', lateResume: 'reject' },
+      { cancellation: 'hidden', lateResume: 'resolve' },
+      { cancellation: 'pagehide-persisted', lateResume: 'reject' },
+    ] as const;
+
+    for (const { cancellation, lateResume } of cases) {
+      const abandonedContext = new DeferredResumeAndEffectsAudioContext();
+      const freshContext = new FakeAudioContext(0, 'running');
+      const contexts = [abandonedContext, freshContext];
+      const transitions = vi.fn();
+      const engine = createResonanceEngine({
+        contextFactory: () => contexts.shift()!,
+        onTransition: transitions,
+      });
+      const playing = engine.play(SCORE);
+
+      expect(engine.state).toBe('starting');
+
+      let canceling: Promise<void>;
+      switch (cancellation) {
+        case 'user':
+        case 'field-change':
+          canceling = engine.stop(cancellation);
+          break;
+        case 'hidden':
+          canceling = engine.setDocumentHidden(true);
+          break;
+        case 'pagehide-persisted':
+          canceling = engine.pageHide(true);
+          break;
+      }
+
+      const cancellationOutcome = await Promise.race([
+        Promise.all([canceling, playing]).then(() => 'settled' as const),
+        new Promise<'pending'>((resolve) => {
+          globalThis.setTimeout(() => resolve('pending'), 0);
+        }),
+      ]);
+
+      expect(cancellationOutcome).toBe('settled');
+      expect(engine.state).toBe('idle');
+      expect(transitions).toHaveBeenLastCalledWith({
+        state: 'idle',
+        reason: cancellation,
+      });
+      expect(
+        abandonedContext.lifecycleCalls.map(({ operation }) => operation),
+      ).toEqual(['resume', 'close']);
+      expect(abandonedContext.stateListenerRemovals).toHaveLength(1);
+      expect(abandonedContext.errorListenerRemovals).toHaveLength(1);
+      expect(abandonedContext.oscillators).toHaveLength(0);
+
+      await engine.play(SCORE);
+
+      expect(engine.state).toBe('playing');
+      expect(freshContext.oscillators).toHaveLength(5);
+      const transitionCount = transitions.mock.calls.length;
+
+      if (lateResume === 'resolve') {
+        abandonedContext.resolveResume();
+      } else {
+        abandonedContext.rejectResume(new Error('Late resume rejection.'));
+      }
+      abandonedContext.resolveClose();
+      await playing;
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(engine.state).toBe('playing');
+      expect(transitions).toHaveBeenCalledTimes(transitionCount);
+
+      await engine.dispose();
+    }
+  });
+
+  it('keeps synchronous disposal terminal when it claims a pending-start stop', async () => {
     const context = new DeferredResumeAudioContext();
     const transitions = vi.fn();
+    let disposal: Promise<void> | undefined;
+    const engineHolder: {
+      current?: ReturnType<typeof createResonanceEngine>;
+    } = {};
     const engine = createResonanceEngine({
       contextFactory: () => context,
-      onTransition: transitions,
+      onTransition: (transition) => {
+        transitions(transition);
+        if (transition.state === 'stopping') {
+          disposal = engineHolder.current!.dispose();
+        }
+      },
     });
-
+    engineHolder.current = engine;
     const playing = engine.play(SCORE);
-
-    expect(engine.state).toBe('starting');
-    expect(context.oscillators).toHaveLength(0);
 
     const stopping = engine.stop('user');
 
-    expect(engine.state).toBe('stopping');
-    expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
-      'resume',
-    ]);
-
+    expect(disposal).toBeDefined();
     context.resolveResume();
-    await Promise.all([playing, stopping]);
+    await Promise.all([playing, stopping, disposal!]);
 
-    expect(context.oscillators).toHaveLength(0);
-    expect(context.state).toBe('suspended');
+    expect(engine.state).toBe('disposed');
+    expect(transitions).toHaveBeenLastCalledWith({ state: 'disposed' });
     expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
       'resume',
-      'suspend',
+      'close',
     ]);
-    expect(transitions.mock.calls.map(([transition]) => transition)).toEqual([
-      { state: 'idle', reason: 'initial' },
-      { state: 'starting' },
-      { state: 'stopping', reason: 'user' },
-      { state: 'idle', reason: 'user' },
-    ]);
+    expect(context.stateListenerRemovals).toHaveLength(1);
+    expect(context.errorListenerRemovals).toHaveLength(1);
+    expect(context.oscillators).toHaveLength(0);
   });
 
   it('emits field-change idle without constructing audio from idle', async () => {
@@ -816,7 +893,7 @@ describe('createResonanceEngine', () => {
     ]);
   });
 
-  it('keeps a hidden pending start silent after its resume resolves', async () => {
+  it('keeps an abandoned hidden start silent after its resume resolves', async () => {
     const context = new DeferredResumeAudioContext();
     const transitions = vi.fn();
     const engine = createResonanceEngine({
@@ -826,17 +903,23 @@ describe('createResonanceEngine', () => {
     const playing = engine.play(SCORE);
 
     const hiding = engine.setDocumentHidden(true);
-    context.resolveResume();
-    await Promise.all([playing, hiding]);
-    await engine.setDocumentHidden(false);
+    await hiding;
 
     expect(context.oscillators).toHaveLength(0);
-    expect(context.state).toBe('suspended');
+    expect(context.state).toBe('closed');
     expect(transitions.mock.calls.map(([transition]) => transition)).toEqual([
       { state: 'idle', reason: 'initial' },
       { state: 'starting' },
       { state: 'idle', reason: 'hidden' },
     ]);
+
+    const transitionCount = transitions.mock.calls.length;
+    context.resolveResume();
+    await playing;
+    await engine.setDocumentHidden(false);
+
+    expect(context.oscillators).toHaveLength(0);
+    expect(transitions).toHaveBeenCalledTimes(transitionCount);
   });
 
   it('distinguishes delayed self-suspension from later external suspension', async () => {
@@ -1444,44 +1527,42 @@ describe('createResonanceEngine', () => {
     }
   });
 
-  it('orders cancelled resume before one retained-context suspension', async () => {
-    const context = new DeferredResumeAndEffectsAudioContext();
+  it('does not await an abandoned resume or its pending close before retry', async () => {
+    const abandonedContext = new DeferredResumeAndEffectsAudioContext();
+    const freshContext = new FakeAudioContext(0, 'running');
+    const contexts = [abandonedContext, freshContext];
+    const contextFactory = vi.fn(() => contexts.shift()!);
     const transitions = vi.fn();
     const engine = createResonanceEngine({
-      contextFactory: () => context,
+      contextFactory,
       onTransition: transitions,
     });
 
     const playing = engine.play(SCORE);
     const stopping = engine.stop('user');
 
-    expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
-      'resume',
-    ]);
-
-    context.resolveResume();
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
-      'resume',
-      'suspend',
-    ]);
-    expect(context.state).toBe('running');
+    expect(
+      abandonedContext.lifecycleCalls.map(({ operation }) => operation),
+    ).toEqual(['resume', 'close']);
+    await stopping;
     await engine.play(SCORE);
-    expect(context.oscillators).toHaveLength(0);
 
-    context.resolveSuspend();
-    await Promise.all([playing, stopping]);
+    expect(contextFactory).toHaveBeenCalledTimes(2);
+    expect(freshContext.oscillators).toHaveLength(5);
+    expect(engine.state).toBe('playing');
+    const transitionCount = transitions.mock.calls.length;
 
-    expect(engine.state).toBe('idle');
-    expect(transitions).toHaveBeenLastCalledWith({
-      state: 'idle',
-      reason: 'user',
-    });
+    abandonedContext.resolveResume();
+    abandonedContext.resolveClose();
+    await playing;
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(engine.state).toBe('playing');
+    expect(transitions).toHaveBeenCalledTimes(transitionCount);
   });
 
-  it('detaches a transferred pending start when interruption claims teardown', async () => {
+  it('ignores stale state changes after pending-start cancellation detaches', async () => {
     for (const interruption of ['interrupted', 'suspended'] as const) {
       const staleContext = new DeferredResumeAndEffectsAudioContext();
       const freshContext = new FakeAudioContext(0, 'running');
@@ -1504,7 +1585,7 @@ describe('createResonanceEngine', () => {
       expect(engine.state).toBe('idle');
       expect(transitions).toHaveBeenLastCalledWith({
         state: 'idle',
-        reason: 'interrupted',
+        reason: interruption === 'interrupted' ? 'user' : 'hidden',
       });
       expect(
         staleContext.lifecycleCalls.map(({ operation }) => operation),
@@ -1671,18 +1752,11 @@ describe('createResonanceEngine', () => {
         contextFactory,
         onTransition: transitions,
       });
-      let playSettled = false;
       const failedPlay = engine.play(SCORE);
-      void failedPlay.then(() => {
-        playSettled = true;
-      });
 
       failedContext.rejectResume(resumeError);
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
+      await failedPlay;
 
-      expect(playSettled).toBe(true);
       expect(engine.state).toBe('failed');
       expect(
         failedContext.lifecycleCalls.map(({ operation }) => operation),

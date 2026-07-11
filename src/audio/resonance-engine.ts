@@ -62,9 +62,11 @@ type SettledOutcome =
   | { readonly status: 'resolved' }
   | { readonly status: 'rejected'; readonly error: unknown };
 
+type StartOutcome = SettledOutcome | { readonly status: 'cancelled' };
+
 interface PendingStartOperation {
   readonly context: AudioContextLike;
-  readonly resume: Promise<void>;
+  readonly cancel: () => void;
 }
 
 interface PendingTeardownOperation {
@@ -194,18 +196,26 @@ class DefaultResonanceEngine implements ResonanceEngine {
       return;
     }
 
-    const start: PendingStartOperation = {
-      context,
-      resume,
-    };
+    let cancelStart!: () => void;
+    const cancellation = new Promise<StartOutcome>((resolve) => {
+      cancelStart = () => resolve({ status: 'cancelled' });
+    });
+    const start: PendingStartOperation = { context, cancel: cancelStart };
     this.pendingStart = start;
 
-    try {
-      await resume;
-    } catch (error) {
+    const outcome = await Promise.race([
+      settleNativeOperation(resume),
+      cancellation,
+    ]);
+
+    if (outcome.status === 'cancelled') {
+      return;
+    }
+
+    if (outcome.status === 'rejected') {
       if (this.pendingStart === start) {
         this.pendingStart = undefined;
-        this.failStart(generation, context, 'resume', error);
+        this.failStart(generation, context, 'resume', outcome.error);
       }
 
       return;
@@ -301,8 +311,10 @@ class DefaultResonanceEngine implements ResonanceEngine {
     }
 
     const teardown = this.pendingTeardown;
+    const start = this.pendingStart;
     this.pendingTeardown = undefined;
     this.pendingStart = undefined;
+    start?.cancel();
 
     if (teardown !== undefined) {
       this.releaseTeardownDelay(teardown);
@@ -398,6 +410,7 @@ class DefaultResonanceEngine implements ResonanceEngine {
 
     if (this.pendingStart === start) {
       this.pendingStart = undefined;
+      start?.cancel();
     }
 
     if (this.graph === graph) {
@@ -450,19 +463,15 @@ class DefaultResonanceEngine implements ResonanceEngine {
   private async runTeardown(teardown: PendingTeardownOperation): Promise<void> {
     const { context, start } = teardown;
 
-    if (start !== undefined) {
-      return start.resume.then(
-        () => this.continueTeardown(teardown),
-        () => {
-          if (teardown !== this.pendingTeardown) {
-            return;
-          }
+    if (teardown !== this.pendingTeardown) {
+      return;
+    }
 
-          this.detachContext(context);
-          void this.containClose(context);
-          this.finishTeardown(teardown);
-        },
-      );
+    if (start !== undefined) {
+      this.detachContext(context);
+      void this.containClose(context);
+      this.finishTeardown(teardown);
+      return;
     }
 
     await this.continueTeardown(teardown);
@@ -748,6 +757,7 @@ class DefaultResonanceEngine implements ResonanceEngine {
     }
 
     this.pendingStart = undefined;
+    start?.cancel();
     this.graph = undefined;
 
     if (teardown !== undefined) {
