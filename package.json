@@ -4,13 +4,24 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "vite",
     "test": "vitest run",
+    "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "build": "vite build"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/jsdom": "^28.0.3",
+    "eslint": "^9.39.5",
+    "jsdom": "^29.1.1",
     "typescript": "^5.0.0",
+    "typescript-eslint": "^8.63.0",
     "vite": "^7.0.0",
     "vitest": "^3.0.0"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.2.7",
+    "@fontsource/newsreader": "^5.2.10"
   }
 }

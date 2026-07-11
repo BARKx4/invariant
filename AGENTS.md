@@ -2,18 +2,20 @@
 
 ## Project Structure & Module Organization
 
-This repository is currently greenfield. As implementation is added, keep production code in `src/`, automated tests in `tests/`, static files in `assets/`, and design or operational notes in `docs/`. Group files by feature or domain rather than by file type. Keep entry points small, and avoid placing generated output in source directories. Document any new top-level directory here when introducing it.
+Keep production code in `src/`, automated tests in `tests/`, authored assets in `assets/`, Vite-served static files in `public/`, and design or operational notes in `docs/`. Group files by feature or domain rather than by file type. Keep entry points small, and avoid placing generated output in source directories. Document any new top-level directory here when introducing it.
 
 ## Build, Test, and Development Commands
 
 The TypeScript, Vite, and Vitest toolchain is project-local and locked in `package-lock.json`. Use this command surface:
 
 - `npm install` installs the locked project dependencies.
+- `npm run dev` starts the local Vite development server.
 - `npm test` runs the complete automated test suite.
+- `npm run lint` runs project-local ESLint checks.
 - `npm run typecheck` runs strict TypeScript validation without emitting files.
-- `npm run build` emits the pure core library as `dist/field.js` and `dist/random.js`.
+- `npm run build` creates the production browser application in `dist/`.
 
-A browser development server will be added with the later UI entry point. Do not rely on globally installed tools when a project-local dependency is available.
+Do not rely on globally installed tools when a project-local dependency is available.
 
 ## Coding Style & Naming Conventions
 
