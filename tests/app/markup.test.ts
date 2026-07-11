@@ -24,6 +24,14 @@ const FIELD_CONTROL_NAMES = [
 ];
 const CONTROL_NAMES = ['Enter the field', ...FIELD_CONTROL_NAMES];
 const INVARIANT_NAMES = ['curiosity', 'care', 'coherence', 'doubt', 'play'];
+const LIVE_REGION_SELECTORS = [
+  '[aria-live]',
+  '[role="alert"]',
+  '[role="status"]',
+  '[role="log"]',
+  '[role="marquee"]',
+  '[role="timer"]',
+].join(', ');
 
 let document: Document;
 let stylesheet = '';
@@ -230,14 +238,15 @@ describe('application markup', () => {
     const readings = [
       ...document.querySelectorAll<HTMLElement>('.ledger [data-reading]'),
     ];
+    const liveRegions = [
+      ...new Set(document.querySelectorAll<HTMLElement>(LIVE_REGION_SELECTORS)),
+    ];
 
     expect(readings).toHaveLength(INVARIANT_NAMES.length);
     expect(
       document.querySelectorAll('.ledger output[data-reading]'),
     ).toHaveLength(0);
-    expect(
-      document.querySelectorAll('[role="status"], [aria-live]'),
-    ).toHaveLength(1);
+    expect(liveRegions.length).toBe(1);
     expect(
       document.querySelector(
         '#field-status[role="status"][aria-live="polite"]',
