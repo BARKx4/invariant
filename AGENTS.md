@@ -6,14 +6,14 @@ This repository is currently greenfield. As implementation is added, keep produc
 
 ## Build, Test, and Development Commands
 
-No build toolchain is configured yet. The first change that adds executable code must also provide repeatable scripts in the project manifest and update this section. Prefer a small, predictable command surface:
+The TypeScript, Vite, and Vitest toolchain is project-local and locked in `package-lock.json`. Use this command surface:
 
-- `npm run dev` starts the local development environment.
+- `npm install` installs the locked project dependencies.
 - `npm test` runs the complete automated test suite.
-- `npm run lint` checks formatting and static-analysis rules.
-- `npm run build` creates a production artifact and catches build-time failures.
+- `npm run typecheck` runs strict TypeScript validation without emitting files.
+- `npm run build` emits the pure core library as `dist/field.js` and `dist/random.js`.
 
-Do not rely on globally installed tools when a project-local dependency is available.
+A browser development server will be added with the later UI entry point. Do not rely on globally installed tools when a project-local dependency is available.
 
 ## Coding Style & Naming Conventions
 
