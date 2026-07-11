@@ -86,8 +86,8 @@ describe('seed URL state', () => {
   });
 
   it('throws the length validation error when writing an overlong seed', () => {
-    expect(() =>
-      writeSeed('a'.repeat(MAX_SEED_LENGTH + 1)),
-    ).toThrowError(LONG_SEED_ERROR);
+    expect(() => writeSeed('a'.repeat(MAX_SEED_LENGTH + 1))).toThrowError(
+      LONG_SEED_ERROR,
+    );
   });
 });

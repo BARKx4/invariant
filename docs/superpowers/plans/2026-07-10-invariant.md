@@ -21,11 +21,13 @@
 ### Task 1: Deterministic field engine
 
 **Files:**
+
 - Create: `package.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`
 - Create: `src/core/random.ts`, `src/core/field.ts`
 - Test: `tests/core/random.test.ts`, `tests/core/field.test.ts`
 
 **Interfaces:**
+
 - Produces: `createRandom(seed: string): () => number`, `createField(seed: string, count?: number): FieldState`, `stepField(state: FieldState, input: FieldInput): FieldState`, and `measureField(state: FieldState): FieldMetrics`.
 
 - [ ] Write tests proving identical seeds yield identical sequences and distinct seeds diverge.
@@ -38,10 +40,12 @@
 ### Task 2: Seed and URL state
 
 **Files:**
+
 - Create: `src/core/seed.ts`
 - Test: `tests/core/seed.test.ts`
 
 **Interfaces:**
+
 - Produces: `normalizeSeed(value: string): SeedResult`, `readSeed(search: string): string`, and `writeSeed(seed: string): string`.
 
 - [ ] Write tests for trimming, the 120-character boundary, whitespace rejection, Unicode, and URL round trips.
@@ -51,11 +55,13 @@
 ### Task 3: Canvas renderer and responsive interface
 
 **Files:**
+
 - Create: `index.html`, `src/main.ts`, `src/render/field-renderer.ts`, `src/styles.css`
 - Create: `public/favicon.svg`
 - Modify: `package.json`
 
 **Interfaces:**
+
 - Consumes: `FieldState`, `FieldMetrics`, seed utilities.
 - Produces: a full-viewport application with seed form, canvas, ledger, pause, reset, randomize, and save-image controls.
 
@@ -68,10 +74,12 @@
 ### Task 4: Browser verification and visual refinement
 
 **Files:**
+
 - Create: `playwright.config.ts`, `tests/browser/invariant.spec.ts`
 - Modify: `src/main.ts`, `src/styles.css` as evidence requires.
 
 **Interfaces:**
+
 - Consumes: built application and accessible names.
 - Produces: verified desktop and mobile experiences plus screenshot artifacts ignored by git.
 
@@ -83,10 +91,12 @@
 ### Task 5: Repository publication
 
 **Files:**
+
 - Create: `README.md`, `LICENSE`, `.gitignore`, `.github/workflows/ci.yml`
 - Modify: `AGENTS.md`
 
 **Interfaces:**
+
 - Produces: a self-explanatory GitHub repository with reproducible checks and CI.
 
 - [ ] Document the premise, controls, local commands, architecture, accessibility, and verification evidence.
@@ -94,4 +104,3 @@
 - [ ] Run `npm run check` and `npm run build` from a clean state.
 - [ ] Commit on `main` using a Conventional Commit message.
 - [ ] Create a private `BARKx4/invariant` GitHub repository, push `main`, and confirm the remote branch and workflow state.
-

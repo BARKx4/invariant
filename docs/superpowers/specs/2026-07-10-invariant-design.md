@@ -39,4 +39,3 @@ The first release is entirely client-side. It stores no personal data and makes 
 ## Deliberate Restraint
 
 The field is the single visual flourish. Controls remain quiet, shadows are avoided, borders are structural, and animation does not leak into every element. The page should still make sense with the canvas unavailable: the title, premise, invariant names, and controls remain readable.
-

@@ -5,8 +5,7 @@ const EMPTY_SEED_ERROR = 'Enter a thought to disturb the field.';
 const LONG_SEED_ERROR = 'Keep your thought to 120 characters or fewer.';
 
 export type SeedResult =
-  | { ok: true; value: string }
-  | { ok: false; error: string };
+  { ok: true; value: string } | { ok: false; error: string };
 
 export function normalizeSeed(value: string): SeedResult {
   const trimmedValue = value.trim();

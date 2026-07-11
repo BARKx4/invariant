@@ -355,13 +355,7 @@ export function createFieldRenderer(canvas: HTMLCanvasElement): FieldRenderer {
         const particle = state.particles[index];
 
         if (particle !== undefined) {
-          drawOrbitalTrace(
-            context,
-            particle,
-            viewport,
-            options.pointer,
-            pulse,
-          );
+          drawOrbitalTrace(context, particle, viewport, options.pointer, pulse);
         }
       }
 

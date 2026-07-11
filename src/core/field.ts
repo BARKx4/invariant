@@ -56,7 +56,9 @@ function finiteDeltaTime(deltaTime: number): number {
   return Number.isFinite(deltaTime) ? clamp(deltaTime, 0, MAX_DELTA_TIME) : 0;
 }
 
-function finitePointer(pointer: FieldPointer | undefined): FieldPointer | undefined {
+function finitePointer(
+  pointer: FieldPointer | undefined,
+): FieldPointer | undefined {
   if (
     pointer === undefined ||
     !Number.isFinite(pointer.x) ||
@@ -116,8 +118,10 @@ export function stepField(state: FieldState, input: FieldInput): FieldState {
 
   const particles = state.particles.map((particle) => {
     const radius = Math.hypot(particle.x, particle.y);
-    const radialX = radius > Number.EPSILON ? particle.x / radius : Math.cos(particle.phase);
-    const radialY = radius > Number.EPSILON ? particle.y / radius : Math.sin(particle.phase);
+    const radialX =
+      radius > Number.EPSILON ? particle.x / radius : Math.cos(particle.phase);
+    const radialY =
+      radius > Number.EPSILON ? particle.y / radius : Math.sin(particle.phase);
     const radialError = radius - particle.orbitRadius;
     const direction = particle.id % 2 === 0 ? 1 : -1;
 
@@ -183,9 +187,11 @@ export function measureField(state: FieldState): FieldMetrics {
   for (const particle of state.particles) {
     const radius = Math.hypot(particle.x, particle.y);
 
-    kineticEnergy += (particle.vx * particle.vx + particle.vy * particle.vy) / 2;
+    kineticEnergy +=
+      (particle.vx * particle.vx + particle.vy * particle.vy) / 2;
     radiusTotal += radius;
-    relativeErrorTotal += Math.abs(radius - particle.orbitRadius) / particle.orbitRadius;
+    relativeErrorTotal +=
+      Math.abs(radius - particle.orbitRadius) / particle.orbitRadius;
   }
 
   const particleCount = state.particles.length;

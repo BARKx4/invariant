@@ -1,0 +1,11 @@
+.worktrees/
+.superpowers/
+.playwright-cli/
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+artifacts/
+output/
+docs/images/

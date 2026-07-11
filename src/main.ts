@@ -43,14 +43,17 @@ function requiredElement<T extends Element>(selector: string): T {
 const canvas = requiredElement<HTMLCanvasElement>('#field-canvas');
 const form = requiredElement<HTMLFormElement>('#disturbance-form');
 const input = requiredElement<HTMLInputElement>('#disturbance');
-const errorMessage = requiredElement<HTMLParagraphElement>('#disturbance-error');
+const errorMessage =
+  requiredElement<HTMLParagraphElement>('#disturbance-error');
 const statusMessage = requiredElement<HTMLParagraphElement>('#field-status');
 const motionToggle = requiredElement<HTMLButtonElement>('#motion-toggle');
 const resetButton = requiredElement<HTMLButtonElement>('#reset-field');
 const randomizeButton = requiredElement<HTMLButtonElement>('#randomize-field');
 const saveButton = requiredElement<HTMLButtonElement>('#save-still');
 const renderer = createFieldRenderer(canvas);
-const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+const reducedMotionQuery = window.matchMedia(
+  '(prefers-reduced-motion: reduce)',
+);
 
 const ledgerElements = new Map<
   keyof InvariantReadings,
@@ -97,7 +100,9 @@ function updateLedger(): void {
 
   for (const name of INVARIANT_NAMES) {
     const value = readings[name];
-    const displayValue = Math.round(value * 100).toString().padStart(2, '0');
+    const displayValue = Math.round(value * 100)
+      .toString()
+      .padStart(2, '0');
     const elements = ledgerElements.get(name);
 
     if (elements === undefined) {
@@ -287,7 +292,8 @@ randomizeButton.addEventListener('click', () => {
   const currentIndex = CURATED_SEEDS.indexOf(
     field.seed as (typeof CURATED_SEEDS)[number],
   );
-  const nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % CURATED_SEEDS.length;
+  const nextIndex =
+    currentIndex < 0 ? 0 : (currentIndex + 1) % CURATED_SEEDS.length;
   const nextSeed = CURATED_SEEDS[nextIndex];
 
   if (nextSeed !== undefined) {
@@ -298,7 +304,9 @@ randomizeButton.addEventListener('click', () => {
 saveButton.addEventListener('click', () => {
   canvas.toBlob((blob) => {
     if (blob === null) {
-      setStatus('The still could not be made. Redraw the field, then try again.');
+      setStatus(
+        'The still could not be made. Redraw the field, then try again.',
+      );
       return;
     }
 
@@ -368,7 +376,11 @@ document.addEventListener('keydown', (event) => {
     return;
   }
 
-  if (event.key.toLocaleLowerCase() === 'r' && !event.ctrlKey && !event.metaKey) {
+  if (
+    event.key.toLocaleLowerCase() === 'r' &&
+    !event.ctrlKey &&
+    !event.metaKey
+  ) {
     event.preventDefault();
     resetField();
   }
@@ -398,7 +410,9 @@ reducedMotionQuery.addEventListener('change', (event) => {
 
   if (reducedMotion) {
     stopAnimation();
-    setStatus('Reduced motion is active. The field changes only when you interact.');
+    setStatus(
+      'Reduced motion is active. The field changes only when you interact.',
+    );
   } else {
     setStatus('Continuous low-amplitude motion is active.');
     scheduleAnimation();
@@ -411,7 +425,9 @@ updateMotionControl();
 renderField();
 
 if (reducedMotion) {
-  setStatus('Reduced motion is active. The field changes only when you interact.');
+  setStatus(
+    'Reduced motion is active. The field changes only when you interact.',
+  );
 } else {
   scheduleAnimation();
 }

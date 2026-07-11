@@ -55,9 +55,7 @@ describe('invariant readings', () => {
     expect(readings.doubt).toBeCloseTo(
       (1 - readings.coherence) * 0.7 + readings.curiosity * 0.3,
     );
-    expect(readings.play).toBeCloseTo(
-      (readings.curiosity + readings.care) / 2,
-    );
+    expect(readings.play).toBeCloseTo((readings.curiosity + readings.care) / 2);
   });
 
   it('keeps renderer-facing readings finite and within a relative zero-to-one range', () => {

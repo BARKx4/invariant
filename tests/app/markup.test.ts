@@ -17,13 +17,7 @@ const CONTROL_NAMES = [
   'Try another thought',
   'Save still',
 ];
-const INVARIANT_NAMES = [
-  'curiosity',
-  'care',
-  'coherence',
-  'doubt',
-  'play',
-];
+const INVARIANT_NAMES = ['curiosity', 'care', 'coherence', 'doubt', 'play'];
 
 let document: Document;
 let stylesheet = '';
@@ -69,13 +63,20 @@ describe('application markup', () => {
     const buttonNames = [...document.querySelectorAll('button')].map((button) =>
       button.textContent?.trim(),
     );
-    const ledger = document.querySelector('aside[aria-labelledby="ledger-title"]');
+    const ledger = document.querySelector(
+      'aside[aria-labelledby="ledger-title"]',
+    );
 
     expect(document.querySelector('h1')?.textContent?.trim()).toBe(HERO);
-    expect(document.body.textContent).toContain(PREMISE);
-    expect(document.querySelector('label[for="disturbance"]')?.textContent?.trim()).toBe(
-      'Disturbance',
-    );
+    expect(
+      document
+        .querySelector('.premise')
+        ?.textContent?.replace(/\s+/g, ' ')
+        .trim(),
+    ).toBe(PREMISE);
+    expect(
+      document.querySelector('label[for="disturbance"]')?.textContent?.trim(),
+    ).toBe('Disturbance');
     expect(document.querySelector('#disturbance')).toBeInstanceOf(
       document.defaultView?.HTMLInputElement,
     );
@@ -84,7 +85,9 @@ describe('application markup', () => {
     expect(document.querySelector('#ledger-title')?.textContent?.trim()).toBe(
       'Conservation ledger',
     );
-    expect(document.querySelector('canvas[role="img"][aria-label]')).not.toBeNull();
+    expect(
+      document.querySelector('canvas[role="img"][aria-label]'),
+    ).not.toBeNull();
 
     for (const invariant of INVARIANT_NAMES) {
       expect(ledger?.textContent).toContain(invariant);
@@ -141,9 +144,7 @@ describe('application markup', () => {
     )?.[1];
 
     expect(focusRuleIndex).toBeGreaterThan(baseRuleIndex);
-    expect(focusDeclarations).toContain(
-      'outline:2px solid var(--aubergine)',
-    );
+    expect(focusDeclarations).toContain('outline:2px solid var(--aubergine)');
     expect(focusDeclarations).toContain('outline-offset:4px');
   });
 
