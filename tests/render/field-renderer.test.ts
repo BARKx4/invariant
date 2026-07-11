@@ -12,52 +12,96 @@ import { interpolateSubstrateSample } from '../../src/render/substrate-laws';
 interface RecordedCommand {
   readonly name: string;
   readonly args: readonly unknown[];
+  readonly path?: readonly RecordedPathCommand[];
+  readonly state?: RecordedCanvasState;
+}
+
+interface RecordedCanvasState {
+  readonly fillStyle: unknown;
+  readonly globalAlpha: number;
+  readonly lineDash: readonly number[];
+  readonly lineWidth: number;
+  readonly strokeStyle: unknown;
+}
+
+interface RecordedPathCommand {
+  readonly name: 'arc' | 'lineTo' | 'moveTo';
+  readonly args: readonly number[];
+}
+
+interface MutableCanvasState {
+  fillStyle: unknown;
+  globalAlpha: number;
+  lineDash: number[];
+  lineWidth: number;
+  strokeStyle: unknown;
 }
 
 class RecordingContext {
   readonly commands: RecordedCommand[] = [];
-  private fillStyleValue: unknown = '';
-  private globalAlphaValue = 1;
-  private lineWidthValue = 1;
-  private strokeStyleValue: unknown = '';
+  private currentPath: RecordedPathCommand[] = [];
+  private state: MutableCanvasState = {
+    fillStyle: '',
+    globalAlpha: 1,
+    lineDash: [],
+    lineWidth: 1,
+    strokeStyle: '',
+  };
+  private readonly stateStack: MutableCanvasState[] = [];
 
   private record(name: string, ...args: readonly unknown[]): void {
     this.commands.push({ name, args });
   }
 
+  private copyState(): MutableCanvasState {
+    return { ...this.state, lineDash: [...this.state.lineDash] };
+  }
+
+  private recordDraw(name: 'fill' | 'stroke'): void {
+    this.commands.push({
+      name,
+      args: [],
+      path: this.currentPath.map((command) => ({
+        name: command.name,
+        args: [...command.args],
+      })),
+      state: this.copyState(),
+    });
+  }
+
   get fillStyle(): unknown {
-    return this.fillStyleValue;
+    return this.state.fillStyle;
   }
 
   set fillStyle(value: unknown) {
-    this.fillStyleValue = value;
+    this.state.fillStyle = value;
     this.record('fillStyle', value);
   }
 
   get strokeStyle(): unknown {
-    return this.strokeStyleValue;
+    return this.state.strokeStyle;
   }
 
   set strokeStyle(value: unknown) {
-    this.strokeStyleValue = value;
+    this.state.strokeStyle = value;
     this.record('strokeStyle', value);
   }
 
   get lineWidth(): number {
-    return this.lineWidthValue;
+    return this.state.lineWidth;
   }
 
   set lineWidth(value: number) {
-    this.lineWidthValue = value;
+    this.state.lineWidth = value;
     this.record('lineWidth', value);
   }
 
   get globalAlpha(): number {
-    return this.globalAlphaValue;
+    return this.state.globalAlpha;
   }
 
   set globalAlpha(value: number) {
-    this.globalAlphaValue = value;
+    this.state.globalAlpha = value;
     this.record('globalAlpha', value);
   }
 
@@ -70,10 +114,17 @@ class RecordingContext {
   }
 
   save(): void {
+    this.stateStack.push(this.copyState());
     this.record('save');
   }
 
   restore(): void {
+    const restoredState = this.stateStack.pop();
+
+    if (restoredState !== undefined) {
+      this.state = restoredState;
+    }
+
     this.record('restore');
   }
 
@@ -86,30 +137,35 @@ class RecordingContext {
   }
 
   beginPath(): void {
+    this.currentPath = [];
     this.record('beginPath');
   }
 
   arc(...args: readonly number[]): void {
+    this.currentPath.push({ name: 'arc', args: [...args] });
     this.record('arc', ...args);
   }
 
   stroke(): void {
-    this.record('stroke');
+    this.recordDraw('stroke');
   }
 
   fill(): void {
-    this.record('fill');
+    this.recordDraw('fill');
   }
 
   setLineDash(segments: readonly number[]): void {
+    this.state.lineDash = [...segments];
     this.record('setLineDash', ...segments);
   }
 
   moveTo(...args: readonly number[]): void {
+    this.currentPath.push({ name: 'moveTo', args: [...args] });
     this.record('moveTo', ...args);
   }
 
   lineTo(...args: readonly number[]): void {
+    this.currentPath.push({ name: 'lineTo', args: [...args] });
     this.record('lineTo', ...args);
   }
 }
@@ -157,6 +213,44 @@ function hasSegment(
       next.args[1] === end.y
     );
   });
+}
+
+function nearlyEqual(left: number, right: number): boolean {
+  return Math.abs(left - right) < 1e-10;
+}
+
+function drawsArc(
+  command: RecordedCommand,
+  center: { readonly x: number; readonly y: number },
+  radius: number,
+): boolean {
+  return (
+    command.path?.some(
+      ({ name, args }) =>
+        name === 'arc' &&
+        nearlyEqual(args[0] ?? Number.NaN, center.x) &&
+        nearlyEqual(args[1] ?? Number.NaN, center.y) &&
+        nearlyEqual(args[2] ?? Number.NaN, radius),
+    ) ?? false
+  );
+}
+
+function drawsSegment(
+  command: RecordedCommand,
+  start: { readonly x: number; readonly y: number },
+  end: { readonly x: number; readonly y: number },
+): boolean {
+  const [move, line] = command.path ?? [];
+
+  return (
+    command.path?.length === 2 &&
+    move?.name === 'moveTo' &&
+    line?.name === 'lineTo' &&
+    nearlyEqual(move.args[0] ?? Number.NaN, start.x) &&
+    nearlyEqual(move.args[1] ?? Number.NaN, start.y) &&
+    nearlyEqual(line.args[0] ?? Number.NaN, end.x) &&
+    nearlyEqual(line.args[1] ?? Number.NaN, end.y)
+  );
 }
 
 function hasClosedDiamond(commands: readonly RecordedCommand[]): boolean {
@@ -289,7 +383,22 @@ describe('field substrate rendering', () => {
 
   it('renders one source afterimage, a pointwise morph, and only valid mirrored relations', () => {
     const state = createField('renderer transition', 6);
-    const sourceState = createField('renderer source', 6);
+    const sourceFixture = createField('renderer source', 6);
+    const sourceFixtureParticle = sourceFixture.particles[0];
+
+    if (sourceFixtureParticle === undefined) {
+      throw new Error('Renderer source fixture requires one particle.');
+    }
+
+    const sourceParticle = {
+      ...sourceFixtureParticle,
+      x: -0.95,
+      y: 0.85,
+    };
+    const sourceState = {
+      ...sourceFixture,
+      particles: [sourceParticle, ...sourceFixture.particles.slice(1)],
+    };
     const transition = {
       from: 'orbit',
       to: 'lattice',
@@ -336,24 +445,58 @@ describe('field substrate rendering', () => {
       },
       state,
     );
-    const particle = state.particles[0];
+    const relationSource = state.particles[0];
+    const relationTarget = state.particles[1];
 
-    if (particle === undefined) {
-      throw new Error('Renderer transition fixture requires one particle.');
+    if (relationSource === undefined || relationTarget === undefined) {
+      throw new Error('Renderer transition fixture requires two particles.');
     }
 
+    const viewport = { width: 320, height: 240 } as const;
     const projected = interpolateSubstrateSample(
       {
-        point: { x: particle.x, y: particle.y },
-        particle,
+        point: { x: relationSource.x, y: relationSource.y },
+        particle: relationSource,
         mirror: 1,
         particleCount: state.particles.length,
       },
       transition,
     );
-    const expectedArc = projectFieldPoint(projected, {
-      width: 320,
-      height: 240,
+    const expectedArc = projectFieldPoint(projected, viewport);
+    const expectedSourceArc = projectFieldPoint(
+      { x: sourceParticle.x, y: sourceParticle.y },
+      viewport,
+    );
+    const expectedRelationSegments = ([1, -1] as const).map((mirror) => {
+      const start = interpolateSubstrateSample(
+        {
+          point: {
+            x: relationSource.x * mirror,
+            y: relationSource.y,
+          },
+          particle: relationSource,
+          mirror,
+          particleCount: state.particles.length,
+        },
+        transition,
+      );
+      const end = interpolateSubstrateSample(
+        {
+          point: {
+            x: relationTarget.x * mirror,
+            y: relationTarget.y,
+          },
+          particle: relationTarget,
+          mirror,
+          particleCount: state.particles.length,
+        },
+        transition,
+      );
+
+      return {
+        start: projectFieldPoint(start, viewport),
+        end: projectFieldPoint(end, viewport),
+      };
     });
     const morphArc = withoutRelations.find(
       ({ name, args }) =>
@@ -363,6 +506,29 @@ describe('field substrate rendering', () => {
         Math.abs(args[0] - expectedArc.x) < 1e-10 &&
         Math.abs(args[1] - expectedArc.y) < 1e-10,
     );
+    const sourceAfterimageDraw = withoutRelations.find(
+      (command) =>
+        command.name === 'fill' &&
+        command.state?.globalAlpha === 0.045 &&
+        drawsArc(command, expectedSourceArc, 2.2),
+    );
+    const morphDraw = withoutRelations.find(
+      (command) =>
+        command.name === 'fill' &&
+        command.state?.globalAlpha === 1 &&
+        drawsArc(command, expectedArc, 2.2),
+    );
+    const finalInvariantDraw = withoutRelations
+      .filter(({ name }) => name === 'fill')
+      .at(-1);
+    const wideRelationStyle = 'rgba(242, 107, 94, 0.12)';
+    const narrowRelationStyle = 'rgba(242, 107, 94, 0.56)';
+    const relationStrokes = withRelations.filter(
+      ({ name, state: drawState }) =>
+        name === 'stroke' &&
+        (drawState?.strokeStyle === wideRelationStyle ||
+          drawState?.strokeStyle === narrowRelationStyle),
+    );
 
     expect(
       orbitGuideRadii.every((radius) =>
@@ -371,11 +537,53 @@ describe('field substrate rendering', () => {
     ).toBe(true);
     expect(hasClosedDiamond(withoutRelations)).toBe(true);
     expect(transitionAlphaValues.slice(0, 3)).toEqual([0.5, 0.5, 0.045]);
+    expect(sourceAfterimageDraw).toBeDefined();
     expect(morphArc).toBeDefined();
+    expect(morphDraw).toBeDefined();
+    expect(finalInvariantDraw?.state?.globalAlpha).toBe(1);
+    expect(
+      finalInvariantDraw === undefined
+        ? false
+        : drawsArc(
+            finalInvariantDraw,
+            { x: viewport.width / 2 + 0.5, y: viewport.height / 2 },
+            2.75,
+          ),
+    ).toBe(true);
     expect(
       commandCount(withoutRelations, 'fill') -
         commandCount(steadyTarget, 'fill'),
     ).toBe(6);
+    expect(relationStrokes).toHaveLength(4);
+
+    for (const { start, end } of expectedRelationSegments) {
+      const mirroredStrokes = relationStrokes.filter((command) =>
+        drawsSegment(command, start, end),
+      );
+
+      expect(
+        mirroredStrokes.map(({ state: drawState }) => ({
+          globalAlpha: drawState?.globalAlpha,
+          lineDash: drawState?.lineDash,
+          lineWidth: drawState?.lineWidth,
+          strokeStyle: drawState?.strokeStyle,
+        })),
+      ).toEqual([
+        {
+          globalAlpha: 1,
+          lineDash: [],
+          lineWidth: 5,
+          strokeStyle: wideRelationStyle,
+        },
+        {
+          globalAlpha: 1,
+          lineDash: [],
+          lineWidth: 1,
+          strokeStyle: narrowRelationStyle,
+        },
+      ]);
+    }
+
     expect(
       commandCount(withRelations, 'stroke') -
         commandCount(withoutRelations, 'stroke'),
