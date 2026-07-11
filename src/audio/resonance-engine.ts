@@ -749,6 +749,7 @@ class DefaultResonanceEngine implements ResonanceEngine {
     if (
       contextState === 'closed' ||
       teardown?.suspendStarted === true ||
+      teardown?.start?.context === context ||
       start?.context === context
     ) {
       this.detachContext(context);

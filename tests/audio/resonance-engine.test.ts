@@ -1438,6 +1438,53 @@ describe('createResonanceEngine', () => {
     });
   });
 
+  it('detaches a transferred pending start when interruption claims teardown', async () => {
+    for (const interruption of ['interrupted', 'suspended'] as const) {
+      const staleContext = new DeferredResumeAndEffectsAudioContext();
+      const freshContext = new FakeAudioContext(0, 'running');
+      const contexts = [staleContext, freshContext];
+      const contextFactory = vi.fn(() => contexts.shift()!);
+      const transitions = vi.fn();
+      const engine = createResonanceEngine({
+        contextFactory,
+        onTransition: transitions,
+      });
+      const pendingPlay = engine.play(SCORE);
+      const cancelling =
+        interruption === 'interrupted'
+          ? engine.stop('user')
+          : engine.setDocumentHidden(true);
+
+      staleContext.emitStateChange(interruption);
+      await cancelling;
+
+      expect(engine.state).toBe('idle');
+      expect(transitions).toHaveBeenLastCalledWith({
+        state: 'idle',
+        reason: 'interrupted',
+      });
+      expect(
+        staleContext.lifecycleCalls.map(({ operation }) => operation),
+      ).toEqual(['resume', 'close']);
+
+      staleContext.resolveResume();
+      await pendingPlay;
+      await engine.play(SCORE);
+      const transitionCount = transitions.mock.calls.length;
+
+      expect(contextFactory).toHaveBeenCalledTimes(2);
+      expect(freshContext.oscillators).toHaveLength(5);
+      expect(engine.state).toBe('playing');
+
+      staleContext.resolveClose();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(engine.state).toBe('playing');
+      expect(transitions).toHaveBeenCalledTimes(transitionCount);
+    }
+  });
+
   it('does not start a second suspend when hidden joins an in-flight stop', async () => {
     vi.useFakeTimers();
     const context = new DeferredEffectAudioContext(0, 'running');
