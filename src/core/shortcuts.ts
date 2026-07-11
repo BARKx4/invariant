@@ -1,4 +1,5 @@
-export type ShortcutAction = 'toggle-motion' | 'reset-field';
+export type ShortcutAction =
+  'toggle-motion' | 'cycle-substrate-law' | 'reset-field';
 
 export type ShortcutTargetKind = 'other' | 'editable' | 'interactive';
 
@@ -28,6 +29,10 @@ export function resolveShortcut(
 
   if (input.code === 'Space') {
     return 'toggle-motion';
+  }
+
+  if (input.code === 'KeyS') {
+    return 'cycle-substrate-law';
   }
 
   return input.code === 'KeyR' ? 'reset-field' : undefined;

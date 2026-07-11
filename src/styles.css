@@ -281,9 +281,13 @@ h1 {
   border-right: 0;
 }
 
-.field-controls button:hover {
+.field-controls button:hover:not([aria-disabled='true']) {
   color: var(--chalk);
   background: var(--aubergine);
+}
+
+.field-controls button[aria-disabled='true'] {
+  cursor: wait;
 }
 
 .field-status {
@@ -558,11 +562,6 @@ h1 {
     grid-template-columns: 1fr 1fr;
   }
 
-  .field-controls #pulse-field {
-    grid-column: 1 / -1;
-    border-right: 0;
-  }
-
   .field-controls button {
     min-height: 2.2rem;
     padding: 0.45rem 0.35rem;
@@ -571,7 +570,7 @@ h1 {
     font-size: 0.58rem;
   }
 
-  .field-controls button:nth-child(2n + 1):not(#pulse-field) {
+  .field-controls button:nth-child(2n) {
     border-right: 0;
   }
 

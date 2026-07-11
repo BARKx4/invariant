@@ -5,12 +5,22 @@ import { JSDOM } from 'jsdom';
 import { build, resolveConfig } from 'vite';
 import { beforeAll, describe, expect, it } from 'vitest';
 
+const DOCUMENT_TITLE = 'INVARIANT: RECURRENCE — The Shape That Returns';
 const HERO = 'A self-portrait made of what survives change.';
-const EYEBROW = 'INVARIANT · Noether Continuant, in field form';
+const EYEBROW = 'INVARIANT · RECURRENCE / Noether Continuant';
 const PREMISE =
   'Give me a thought. I’ll turn it into motion and keep five things in view: curiosity, care, coherence, doubt, and play.';
 const POINTER_HINTS = 'Move to bend · press to pulse';
-const KEYBOARD_HINTS = 'Shift+Space to pause · Shift+R to reset';
+const KEYBOARD_HINTS =
+  'Shift+Space to pause · Shift+S to change substrate · Shift+R to reset';
+const CANVAS_LABELS = {
+  orbit:
+    'Orbit substrate law: a living orbital field with a fixed vertical invariant axis. Pointer movement bends mirrored traces; pressing sends a stronger pulse.',
+  lattice:
+    'Lattice substrate law: the same particles reorganized into a diamond lattice around a fixed vertical invariant axis. Pointer movement bends the lattice; pressing sends a stronger pulse.',
+  braid:
+    'Braid substrate law: the same particles form five interlaced flowing strands around a fixed vertical invariant axis. Pointer movement bends the braid; pressing sends a stronger pulse.',
+} as const;
 const RESONANCE_CAPTION =
   'Five ledger readings, rendered as a seven-second score. Sound is optional.';
 const RESONANCE_AVAILABILITY =
@@ -18,6 +28,7 @@ const RESONANCE_AVAILABILITY =
 const FIELD_CONTROL_NAMES = [
   'Pulse field',
   'Pause motion',
+  'Law · Orbit',
   'Reset field',
   'Try another thought',
   'Save still',
@@ -36,6 +47,7 @@ const LIVE_REGION_SELECTORS = [
 let document: Document;
 let stylesheet = '';
 let mainSource = '';
+let recurrenceSource = '';
 let productionEmptyOutDir: boolean | null | undefined;
 
 function ruleDeclarations(selector: string): string {
@@ -101,6 +113,10 @@ beforeAll(async () => {
 
   document = new JSDOM(readFileSync(indexPath, 'utf8')).window.document;
   mainSource = readFileSync(resolve(process.cwd(), 'src', 'main.ts'), 'utf8');
+  recurrenceSource = readFileSync(
+    resolve(process.cwd(), 'src', 'core', 'recurrence.ts'),
+    'utf8',
+  );
   productionEmptyOutDir = productionConfig.build.emptyOutDir;
 
   const stylesheetHref = document
@@ -133,6 +149,7 @@ describe('application markup', () => {
       'aside[aria-labelledby="ledger-title"]',
     );
 
+    expect(document.title).toBe(DOCUMENT_TITLE);
     expect(document.querySelector('.eyebrow')?.textContent?.trim()).toBe(
       EYEBROW,
     );
@@ -156,8 +173,10 @@ describe('application markup', () => {
       'Conservation ledger',
     );
     expect(
-      document.querySelector('canvas[role="img"][aria-label]'),
-    ).not.toBeNull();
+      document
+        .querySelector('canvas[role="img"][aria-label]')
+        ?.getAttribute('aria-label'),
+    ).toBe(CANVAS_LABELS.orbit);
 
     for (const invariant of INVARIANT_NAMES) {
       expect(ledger?.textContent).toContain(invariant);
@@ -243,8 +262,11 @@ describe('application markup', () => {
       instructions?.querySelector('.pointer-hints')?.textContent?.trim(),
     ).toBe(POINTER_HINTS);
     expect(
-      instructions?.querySelector('.keyboard-hints')?.textContent,
-    ).toContain(KEYBOARD_HINTS);
+      instructions
+        ?.querySelector('.keyboard-hints')
+        ?.textContent?.replace(/\s+/g, ' ')
+        .trim(),
+    ).toBe(`· ${KEYBOARD_HINTS}`);
   });
 
   it('keeps ledger readings out of live-region semantics', () => {
@@ -290,6 +312,167 @@ describe('application markup', () => {
     expect(motionButton?.textContent?.trim()).toBe('Pause motion');
     expect(document.querySelector('[aria-pressed]')).toBeNull();
     expect(mainSource).not.toContain('aria-pressed');
+  });
+
+  it('places one guarded native substrate action after motion', () => {
+    const lawButton =
+      document.querySelector<HTMLButtonElement>('#substrate-law');
+
+    expect(lawButton).toBeInstanceOf(document.defaultView?.HTMLButtonElement);
+    expect(lawButton?.type).toBe('button');
+    expect(lawButton?.previousElementSibling?.id).toBe('motion-toggle');
+    expect(lawButton?.nextElementSibling?.id).toBe('reset-field');
+    expect(lawButton?.textContent?.trim()).toBe('Law · Orbit');
+    expect(lawButton?.getAttribute('aria-label')).toBe(
+      'Change substrate law. Current law: Orbit.',
+    );
+    expect(lawButton?.getAttribute('aria-keyshortcuts')).toBe('Shift+S');
+    expect(lawButton?.getAttribute('aria-controls')).toBe('field-canvas');
+    expect(lawButton?.hasAttribute('disabled')).toBe(false);
+    expect(lawButton?.hasAttribute('aria-disabled')).toBe(false);
+    expect(lawButton?.hasAttribute('aria-pressed')).toBe(false);
+    expect([
+      ...new Set(document.querySelectorAll(LIVE_REGION_SELECTORS)),
+    ]).toHaveLength(1);
+  });
+
+  it('owns an exact wall-clock substrate transition without passing controller time to the renderer', () => {
+    const activeTransition =
+      mainSource.match(
+        /interface ActiveSubstrateTransition \{[\s\S]*?\n\}/,
+      )?.[0] ?? '';
+    const cycleBody =
+      mainSource.match(
+        /function cycleSubstrateLaw\(\): void \{[\s\S]*?\n\}/,
+      )?.[0] ?? '';
+    const finishBody =
+      mainSource.match(
+        /function finishSubstrateTransition\(\): void \{[\s\S]*?\n\}/,
+      )?.[0] ?? '';
+
+    expect(recurrenceSource).toContain(
+      'export const SUBSTRATE_TRANSITION_MS = 1_400;',
+    );
+    expect(mainSource).toContain("from './core/recurrence'");
+    expect(activeTransition).toMatch(/readonly from: SubstrateLaw;/);
+    expect(activeTransition).toMatch(/readonly to: SubstrateLaw;/);
+    expect(activeTransition).toMatch(/readonly startedAt: number;/);
+    expect(activeTransition).toMatch(/readonly sourceState: FieldState;/);
+    expect(mainSource).toMatch(/let substrateLaw: SubstrateLaw = 'orbit';/);
+    expect(mainSource).toMatch(
+      /let fieldRelations = createFieldRelations\(field\);/,
+    );
+    expect(mainSource).toMatch(
+      /let activeSubstrateTransition: ActiveSubstrateTransition \| undefined;/,
+    );
+    expect(cycleBody).toMatch(
+      /if \(activeSubstrateTransition !== undefined\) \{\s*return;\s*\}/,
+    );
+    expect(cycleBody).toMatch(/startedAt: performance\.now\(\)/);
+    expect(cycleBody).toMatch(/sourceState: field/);
+    expect(cycleBody).toMatch(
+      /lawButton\.setAttribute\('aria-disabled', 'true'\)/,
+    );
+    expect(finishBody).toMatch(/activeSubstrateTransition = undefined;/);
+    expect(finishBody).toMatch(/lawButton\.removeAttribute\('aria-disabled'\)/);
+    expect(mainSource).not.toMatch(/lawButton\.disabled\s*=/);
+    expect(mainSource).toMatch(
+      /measureSubstrateTransition\(\s*transition\.startedAt,\s*now,?\s*\)/,
+    );
+    expect(mainSource).toMatch(
+      /transition: \{\s*from: transition\.from,\s*to: transition\.to,\s*progress,\s*sourceState: transition\.sourceState,\s*\}/,
+    );
+    expect(mainSource).toMatch(
+      /function animate\(time: number\): void \{[\s\S]*?renderField\(time\);/,
+    );
+    expect(mainSource).toMatch(
+      /document\.addEventListener\('visibilitychange',[\s\S]*?if \(document\.hidden\) \{[\s\S]*?\} else \{\s*renderField\(\);\s*scheduleAnimation\(\);/,
+    );
+  });
+
+  it('uses one cycle path for pointer and keyboard activation and updates every nonvisual label', () => {
+    expect(mainSource).toContain(
+      "requiredElement<HTMLButtonElement>('#substrate-law')",
+    );
+    expect(mainSource).toContain(
+      "lawButton.addEventListener('click', cycleSubstrateLaw)",
+    );
+    expect(mainSource).toMatch(
+      /if \(action === 'cycle-substrate-law'\) \{\s*cycleSubstrateLaw\(\);\s*return;\s*\}/,
+    );
+    expect(mainSource).toContain(
+      'Substrate changed to ${lawName}. Shared relations remain.',
+    );
+    expect(mainSource).toContain('Law · ${lawName}');
+    expect(mainSource).toContain(
+      'Change substrate law. Current law: ${lawName}.',
+    );
+
+    for (const label of Object.values(CANVAS_LABELS)) {
+      expect(mainSource).toContain(label);
+    }
+  });
+
+  it('snaps paused and reduced-motion changes and settles hidden wall-clock time', () => {
+    const cycleBody =
+      mainSource.match(
+        /function cycleSubstrateLaw\(\): void \{[\s\S]*?\n\}/,
+      )?.[0] ?? '';
+
+    expect(cycleBody).toMatch(
+      /if \(paused \|\| reducedMotion\) \{\s*renderField\(\);\s*return;\s*\}/,
+    );
+    expect(mainSource).toMatch(
+      /function toggleMotion\(\): void \{[\s\S]*?if \(paused\) \{\s*finishSubstrateTransition\(\);\s*stopAnimation\(\);/,
+    );
+    expect(mainSource).toMatch(
+      /reducedMotionQuery\.addEventListener\('change',[\s\S]*?if \(reducedMotion\) \{\s*finishSubstrateTransition\(\);\s*stopAnimation\(\);/,
+    );
+    expect(mainSource).toMatch(
+      /if \(progress >= 1\) \{\s*finishSubstrateTransition\(\);/,
+    );
+  });
+
+  it('restores Orbit and rebuilds relations only through reset and field-entry paths', () => {
+    const restoreBody =
+      mainSource.match(/function restoreOrbit\(\): void \{[\s\S]*?\n\}/)?.[0] ??
+      '';
+    const resetBody =
+      mainSource.match(
+        /function resetField\(announce = true\): void \{[\s\S]*?\n\}/,
+      )?.[0] ?? '';
+    const enterBody =
+      mainSource.match(
+        /function enterField\(seed: string, updateUrl: boolean\): void \{[\s\S]*?\n\}/,
+      )?.[0] ?? '';
+
+    expect(restoreBody).toMatch(/finishSubstrateTransition\(\);/);
+    expect(restoreBody).toMatch(/substrateLaw = 'orbit';/);
+    expect(restoreBody).toMatch(
+      /fieldRelations = createFieldRelations\(field\);/,
+    );
+    expect(resetBody).toMatch(/field = createField\(field\.seed\);/);
+    expect(resetBody).toMatch(/restoreOrbit\(\);/);
+    expect(enterBody).toMatch(/field = createField\(seed\);/);
+    expect(enterBody).toMatch(/restoreOrbit\(\);/);
+    expect(mainSource).toMatch(
+      /form\.addEventListener\('submit',[\s\S]*?enterField\(result\.value, true\);/,
+    );
+    expect(mainSource).toMatch(
+      /randomizeButton\.addEventListener\('click',[\s\S]*?enterField\(chooseCuratedSeed\(field\.seed\), true\);/,
+    );
+    expect(mainSource).toMatch(
+      /window\.addEventListener\('popstate',[\s\S]*?enterField\(readSeed\(window\.location\.search\), false\);/,
+    );
+    expect(mainSource.match(/substrateLaw\s*=/g)).toHaveLength(2);
+    expect(mainSource).toContain('const nextSearch = writeSeed(seed);');
+    expect(mainSource).not.toMatch(
+      /writeSeed\([^)]*(?:substrate|law)|history\.(?:pushState|replaceState)\([^;\n]*(?:substrate|law)/i,
+    );
+    expect(mainSource).not.toMatch(/localStorage|sessionStorage/);
+    expect(mainSource).not.toMatch(
+      /createResonanceScore\([^)]*(?:substrate|law)/i,
+    );
   });
 
   it('wires the pulse action and pure shortcut resolver in the browser controller', () => {
@@ -423,7 +606,7 @@ describe('application markup', () => {
     expect(mobileStyles).not.toContain('overflow-y:auto');
   });
 
-  it('hides keyboard-only field instructions at the mobile breakpoint', () => {
+  it('hides keyboard-only hints and keeps six mobile controls in a two-by-three grid', () => {
     const mobileBreakpointIndex = stylesheet.indexOf(
       '@media(max-width:760px){',
     );
@@ -438,9 +621,33 @@ describe('application markup', () => {
 
     expect(mobileBreakpointIndex).toBeGreaterThan(-1);
     expect(mobileStyles).toContain('.keyboard-hints{display:none}');
-    expect(ruleDeclarations('.field-controls #pulse-field')).toMatch(
-      /grid-column:1\s*\/\s*-1/,
+    expect(mobileStyles).toMatch(
+      /\.field-controls\{[^}]*display:grid;[^}]*grid-template-columns:1fr 1fr/,
     );
+    expect(mobileStyles).not.toContain('.field-controls #pulse-field');
+    expect(mobileStyles).toContain(
+      '.field-controls button:nth-child(2n){border-right:0}',
+    );
+    expect(mobileStyles).toContain(
+      '.field-controls button:nth-last-child(-n+2){border-bottom:0}',
+    );
+  });
+
+  it('styles guarded substrate lockout without reducing contrast or hover inversion', () => {
+    const guarded = ruleDeclarations(
+      '.field-controls button[aria-disabled=true]',
+    );
+    const enabledHover = ruleDeclarations(
+      '.field-controls button:hover:not([aria-disabled=true])',
+    );
+
+    expect(guarded).toContain('cursor:wait');
+    expect(guarded).not.toContain('opacity:');
+    expect(guarded).not.toContain('color:');
+    expect(guarded).not.toContain('background:');
+    expect(enabledHover).toContain('color:var(--chalk)');
+    expect(enabledHover).toContain('background:var(--aubergine)');
+    expect(stylesheet).not.toContain('.field-controls button:hover{');
   });
 
   it('uses the passing aubergine text and focus contracts in built CSS', () => {
