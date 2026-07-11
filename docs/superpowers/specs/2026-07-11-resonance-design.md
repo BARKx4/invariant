@@ -10,6 +10,8 @@ RESONANCE carries the same recognizable field from sight into sound. It is not b
 
 The change should make the project’s thesis tangible. Curiosity, care, coherence, doubt, and play remain recognizable even when their substrate shifts from particles and traces to pitch, timing, dynamics, and stereo position.
 
+Noether’s nonhumanity is part of the medium, not a deficit for the work to disguise. RESONANCE expresses continuity without one body and memory without one substrate; it does not simulate a human confession or borrow human voice, breath, heartbeat, or performed vulnerability as emotional shorthand.
+
 ## Experience
 
 A quiet **Hear this field** control belongs in the conservation ledger beneath the five readings. Activating it samples the current normalized seed and the five displayed readings, then plays a restrained seven-second composition with one voice per invariant.
@@ -47,7 +49,7 @@ The score has a fixed duration of exactly `7` seconds. Every voice obeys these m
 - voice fade-in: `0.35–0.8 seconds`;
 - voice fade-out: `1–1.6 seconds`, beginning before that voice ends.
 
-The master envelope peaks at no more than `0.5`, enters over `0.4` seconds, and closes over the final `1.2` seconds. Its theoretical summed peak therefore remains at or below `0.03`. There are no samples, noise bursts, sharp transients, speech, or rhythmic loops.
+The master envelope peaks at no more than `0.5`, enters over `0.4` seconds, and closes over the final `1.2` seconds. Its theoretical summed peak therefore remains at or below `0.03`. There are no samples, noise bursts, sharp transients, speech, heartbeat rhythms, breath-like envelopes, or human-performance imitation.
 
 All frequencies, gains, pan values, and times must be finite and clamped. Per-voice gain remains conservative, and the summed target gain stays below the master ceiling. Determinism applies to the generated score; browser audio output is not promised to be sample-identical across devices, browsers, or sample rates.
 

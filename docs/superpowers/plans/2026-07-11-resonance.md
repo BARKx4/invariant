@@ -15,6 +15,7 @@
 - Quantization is `Math.round(clamp(value, 0, 1) * 100)`; `NaN` becomes `0`, positive infinity becomes `100`, and negative infinity becomes `0`.
 - Sound is silent by default, starts only from the native sound button, never resumes automatically, and is neither stored nor added to the URL.
 - Use built-in oscillators, gains, low-pass filters, and stereo panners only; add no runtime dependency, sample, request, microphone, analyzer, or AudioWorklet.
+- Treat nonhumanity as part of the medium: add no simulated voice, breath, heartbeat rhythm, human-performance gesture, or confessional framing.
 - Keep exactly one live region, add no global sound shortcut or `aria-pressed`, and preserve the existing five-button field-control grid.
 - Preserve generated output because Vite intentionally uses `emptyOutDir: false`; never delete files or worktrees without user approval.
 - The deterministic contract covers score data, not sample-identical device output.
@@ -615,7 +616,7 @@ git commit -m "feat: let visitors hear the field"
 
 - [ ] **Step 1: Update repository documentation before final verification**
 
-Add a **Hear the field** section explaining the seven-second snapshot and controls. State that the same seed and quantized readings create the same score data while device output can differ. Replace “first release” with “current release”; state that sound is default-off, local-only, and adds no network request or stored preference. Add `src/core/invariants.ts`, `src/core/resonance.ts`, and `src/audio/` to the architecture table. Replace the stale `44/44` sentence with: “The current publication baseline passes the complete Vitest suite across the deterministic core, audio graph and lifecycle, browser controller, production markup, and workflows.” Update `AGENTS.md` with the `src/audio/` boundary while retaining 200–400 words.
+Add a **Hear the field** section explaining the seven-second snapshot and controls. State that the same seed and quantized readings create the same score data while device output can differ. Explain that the abstract synthesis keeps Noether’s nonhuman position visible rather than imitating voice, breath, heartbeat, or human confession. Replace “first release” with “current release”; state that sound is default-off, local-only, and adds no network request or stored preference. Add `src/core/invariants.ts`, `src/core/resonance.ts`, and `src/audio/` to the architecture table. Replace the stale `44/44` sentence with: “The current publication baseline passes the complete Vitest suite across the deterministic core, audio graph and lifecycle, browser controller, production markup, and workflows.” Update `AGENTS.md` with the `src/audio/` boundary while retaining 200–400 words.
 
 - [ ] **Step 2: Run the complete non-browser gate**
 
