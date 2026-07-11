@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -56,5 +56,33 @@ describe('Sites Worker', () => {
 
     expect(observed).toEqual([request]);
     expect(result).toBe(response);
+  });
+
+  it('declares a deletion-free conventional Sites build', () => {
+    const packageJson = JSON.parse(
+      readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'),
+    ) as { scripts: Record<string, string> };
+    const sitesConfigPath = resolve(process.cwd(), 'vite.sites.config.ts');
+    const pluginPath = resolve(process.cwd(), 'build', 'sites-vite-plugin.ts');
+
+    expect(packageJson.scripts['build:sites']).toBe(
+      'vite build --outDir dist/client && vite build --config vite.sites.config.ts',
+    );
+    expect(packageJson.scripts['verify:sites']).toBe(
+      'node scripts/verify-sites-build.mjs',
+    );
+    expect(existsSync(sitesConfigPath)).toBe(true);
+    expect(existsSync(pluginPath)).toBe(true);
+
+    if (!existsSync(sitesConfigPath) || !existsSync(pluginPath)) return;
+
+    const sitesConfig = readFileSync(sitesConfigPath, 'utf8');
+    const plugin = readFileSync(pluginPath, 'utf8');
+    expect(sitesConfig).toContain("ssr: 'worker/index.ts'");
+    expect(sitesConfig).toContain("outDir: 'dist/server'");
+    expect(sitesConfig).toContain('emptyOutDir: false');
+    expect(sitesConfig).toContain('copyPublicDir: false');
+    expect(sitesConfig).toContain("entryFileNames: 'index.js'");
+    expect(plugin).not.toMatch(/\brm\s*\(/);
   });
 });

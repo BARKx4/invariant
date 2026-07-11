@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-`index.html` is the semantic browser shell and `src/main.ts` is the small application controller. Keep deterministic, DOM-free field, invariant, seed, and score logic in `src/core/`; keep Canvas 2D projection in `src/render/`. Native Web Audio adaptation, graph scheduling, and lifecycle ownership belong in `src/audio/`; sound must never drive visual state. Keep shared presentation rules in `src/styles.css` and mirror source domains under `tests/`. Vite-served static files belong in `public/`, curated images in `docs/images/`, and design or operational notes in `docs/`. GitHub Actions workflows live in `.github/workflows/`. Generated builds, dependencies, and local browser evidence under `output/` stay untracked.
+`index.html` is the browser shell and `src/main.ts` the controller. Keep deterministic, DOM-free field, invariant, seed, and score logic in `src/core/`, Canvas projection in `src/render/`, and Web Audio scheduling and lifecycle ownership in `src/audio/`; sound must never drive visual state. Keep presentation rules in `src/styles.css` and mirror source domains under `tests/`. Put the Sites Worker in `worker/`, build plugins in `build/`, artifact verifiers in `scripts/`, and hosting metadata in `.openai/`. Static files belong in `public/`, images in `docs/images/`, notes in `docs/`, and workflows in `.github/workflows/`. Generated builds, dependencies, and browser evidence under `output/` stay untracked.
 
 ## Build, Test, and Development Commands
 
@@ -14,8 +14,10 @@ Use the project-local Node.js 24+ toolchain:
 - `npm run lint` runs ESLint with zero warnings allowed.
 - `npm run typecheck` runs strict TypeScript validation without emitting files.
 - `npm run build` creates the production application in `dist/`.
+- `npm run build:sites` preserves existing output while creating the conventional client, Worker, and hosting metadata artifact.
+- `npm run verify:sites` verifies the built artifact contract and Worker delegation.
 - `npm run preview` serves the current production build locally.
-- `npm run check` runs formatting validation, lint, tests, typechecking, and build.
+- `npm run check` runs formatting validation, lint, tests, typechecking, both builds, and Sites verification.
 
 Use `npm run format` before committing and `npm run format:check` for a non-mutating check. Do not rely on globally installed tools.
 

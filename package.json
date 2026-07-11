@@ -17,7 +17,9 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
-    "check": "npm run format:check && npm run lint && npm test && npm run typecheck && npm run build"
+    "verify:sites": "node scripts/verify-sites-build.mjs",
+    "build:sites": "vite build --outDir dist/client && vite build --config vite.sites.config.ts",
+    "check": "npm run format:check && npm run lint && npm test && npm run typecheck && npm run build && npm run build:sites && npm run verify:sites"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
