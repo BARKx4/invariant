@@ -4,27 +4,38 @@ import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import './styles.css';
 
+import {
+  createBrowserAudioContext,
+  isWebAudioSupported,
+} from './audio/audio-context';
+import {
+  createResonanceEngine,
+  type ResonanceTransition,
+} from './audio/resonance-engine';
 import { chooseCuratedSeed } from './core/curated-seeds';
 import { createField, measureField, stepField } from './core/field';
+import {
+  INVARIANT_NAMES,
+  metricsToInvariantReadings,
+  type InvariantReadings,
+} from './core/invariants';
+import { createResonanceScore } from './core/resonance';
 import { normalizeSeed, readSeed, writeSeed } from './core/seed';
 import { resolveShortcut, type ShortcutTargetKind } from './core/shortcuts';
 import {
   clientPointToFieldPoint,
   createFieldRenderer,
-  metricsToInvariantReadings,
   type FieldPoint,
-  type InvariantReadings,
 } from './render/field-renderer';
 
-const INVARIANT_NAMES = [
-  'curiosity',
-  'care',
-  'coherence',
-  'doubt',
-  'play',
-] as const satisfies readonly (keyof InvariantReadings)[];
-
 const FIELD_CENTER = { x: 0, y: 0 } as const satisfies FieldPoint;
+const LABELS = {
+  initial: 'Hear this field',
+  active: 'Stop resonance',
+  replay: 'Hear again',
+  retry: 'Try sound again',
+  unavailable: 'Sound unavailable',
+} as const;
 
 function requiredElement<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -47,6 +58,11 @@ const motionToggle = requiredElement<HTMLButtonElement>('#motion-toggle');
 const resetButton = requiredElement<HTMLButtonElement>('#reset-field');
 const randomizeButton = requiredElement<HTMLButtonElement>('#randomize-field');
 const saveButton = requiredElement<HTMLButtonElement>('#save-still');
+const resonanceControl =
+  requiredElement<HTMLButtonElement>('#resonance-control');
+const resonanceAvailability = requiredElement<HTMLParagraphElement>(
+  '#resonance-availability',
+);
 const renderer = createFieldRenderer(canvas);
 const reducedMotionQuery = window.matchMedia(
   '(prefers-reduced-motion: reduce)',
@@ -73,11 +89,71 @@ let paused = false;
 let reducedMotion = reducedMotionQuery.matches;
 let animationFrame: number | undefined;
 let previousTime = performance.now();
+let latestReadings = metricsToInvariantReadings(measureField(field));
 
 input.value = field.seed;
 
 function setStatus(message: string): void {
   statusMessage.textContent = message;
+}
+
+function updateResonanceControl(transition: ResonanceTransition): void {
+  resonanceControl.disabled = false;
+
+  if (transition.state === 'starting' || transition.state === 'playing') {
+    resonanceControl.textContent = LABELS.active;
+    setStatus('Rendering this field as sound.');
+    return;
+  }
+
+  if (transition.state === 'stopping') {
+    resonanceControl.textContent =
+      transition.reason === 'user' ? LABELS.active : LABELS.initial;
+    resonanceControl.disabled = true;
+    return;
+  }
+
+  if (transition.state === 'failed') {
+    resonanceControl.textContent = LABELS.retry;
+    setStatus(
+      'Sound could not start. Check browser or site audio settings and try again.',
+    );
+    return;
+  }
+
+  if (transition.state === 'disposed') {
+    resonanceControl.disabled = true;
+    return;
+  }
+
+  if (transition.reason === 'initial' || transition.reason === 'field-change') {
+    resonanceControl.textContent = LABELS.initial;
+    return;
+  }
+
+  resonanceControl.textContent = LABELS.replay;
+
+  if (transition.reason === 'completed') {
+    setStatus('Resonance complete.');
+  } else if (transition.reason === 'user') {
+    setStatus('Resonance stopped.');
+  } else if (transition.reason === 'interrupted') {
+    setStatus('Sound was interrupted. Activate Hear again to retry.');
+  }
+}
+
+const resonanceEngine = isWebAudioSupported()
+  ? createResonanceEngine({
+      contextFactory: createBrowserAudioContext,
+      onTransition: updateResonanceControl,
+    })
+  : undefined;
+
+if (resonanceEngine === undefined) {
+  resonanceControl.textContent = LABELS.unavailable;
+  resonanceControl.disabled = true;
+  resonanceAvailability.textContent =
+    'Sound is unavailable in this browser. The visual field remains available.';
 }
 
 function clearValidation(): void {
@@ -90,14 +166,15 @@ function showValidation(message: string): void {
   errorMessage.textContent = message;
   errorMessage.hidden = false;
   input.setAttribute('aria-invalid', 'true');
+  setStatus(message);
   input.focus();
 }
 
 function updateLedger(): void {
-  const readings = metricsToInvariantReadings(measureField(field));
+  latestReadings = metricsToInvariantReadings(measureField(field));
 
   for (const name of INVARIANT_NAMES) {
-    const value = readings[name];
+    const value = latestReadings[name];
     const displayValue = Math.round(value * 100)
       .toString()
       .padStart(2, '0');
@@ -195,6 +272,7 @@ function animate(time: number): void {
 }
 
 function resetField(announce = true): void {
+  void resonanceEngine?.stop('field-change');
   field = createField(field.seed);
   pulse = 0;
   pulsePoint = undefined;
@@ -206,6 +284,7 @@ function resetField(announce = true): void {
 }
 
 function enterField(seed: string, updateUrl: boolean): void {
+  void resonanceEngine?.stop('field-change');
   field = createField(seed);
   input.value = seed;
   pulse = 0;
@@ -327,6 +406,21 @@ pulseButton.addEventListener('click', pulseField);
 motionToggle.addEventListener('click', toggleMotion);
 resetButton.addEventListener('click', () => resetField());
 
+resonanceControl.addEventListener('click', () => {
+  const engine = resonanceEngine;
+
+  if (engine === undefined) {
+    return;
+  }
+
+  if (engine.state === 'starting' || engine.state === 'playing') {
+    void engine.stop('user');
+    return;
+  }
+
+  void engine.play(createResonanceScore(field.seed, latestReadings));
+});
+
 randomizeButton.addEventListener('click', () => {
   enterField(chooseCuratedSeed(field.seed), true);
 });
@@ -427,11 +521,17 @@ document.addEventListener('keydown', (event) => {
 });
 
 document.addEventListener('visibilitychange', () => {
+  void resonanceEngine?.setDocumentHidden(document.hidden);
+
   if (document.hidden) {
     stopAnimation();
   } else {
     scheduleAnimation();
   }
+});
+
+window.addEventListener('pagehide', (event) => {
+  void resonanceEngine?.pageHide(event.persisted);
 });
 
 window.addEventListener('popstate', () => {

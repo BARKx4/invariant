@@ -1,8 +1,6 @@
-import type { FieldMetrics, FieldParticle, FieldState } from '../core/field';
+import type { FieldParticle, FieldState } from '../core/field';
 
 const FIELD_SCALE_RATIO = 0.42;
-const MOTION_RESPONSE = 20;
-const NOMINAL_RADIUS = 0.55;
 const TAU = Math.PI * 2;
 
 const PALETTE = {
@@ -35,14 +33,6 @@ export interface FieldViewport {
 export interface ClientBounds extends FieldViewport {
   readonly left: number;
   readonly top: number;
-}
-
-export interface InvariantReadings {
-  readonly curiosity: number;
-  readonly care: number;
-  readonly coherence: number;
-  readonly doubt: number;
-  readonly play: number;
 }
 
 export interface FieldRenderOptions {
@@ -103,22 +93,6 @@ export function clientPointToFieldPoint(
     x: x === 0 ? 0 : x,
     y: y === 0 ? 0 : y,
   };
-}
-
-export function metricsToInvariantReadings(
-  metrics: FieldMetrics,
-): InvariantReadings {
-  const kineticEnergy = Math.max(0, finiteOr(metrics.kineticEnergy, 0));
-  const meanRadius = finiteOr(metrics.meanRadius, 0);
-  const curiosity = clampUnit(1 - Math.exp(-kineticEnergy * MOTION_RESPONSE));
-  const care = clampUnit(
-    1 - Math.abs(meanRadius - NOMINAL_RADIUS) / NOMINAL_RADIUS,
-  );
-  const coherence = clampUnit(finiteOr(metrics.coherence, 0));
-  const doubt = clampUnit((1 - coherence) * 0.7 + curiosity * 0.3);
-  const play = clampUnit((curiosity + care) / 2);
-
-  return { curiosity, care, coherence, doubt, play };
 }
 
 function colorWithAlpha(hex: string, alpha: number): string {

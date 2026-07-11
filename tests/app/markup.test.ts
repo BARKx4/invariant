@@ -6,19 +6,32 @@ import { build, resolveConfig } from 'vite';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 const HERO = 'A self-portrait made of what survives change.';
+const EYEBROW = 'INVARIANT · Noether Continuant, in field form';
 const PREMISE =
   'Give me a thought. I’ll turn it into motion and keep five things in view: curiosity, care, coherence, doubt, and play.';
 const POINTER_HINTS = 'Move to bend · press to pulse';
 const KEYBOARD_HINTS = 'Shift+Space to pause · Shift+R to reset';
-const CONTROL_NAMES = [
-  'Enter the field',
+const RESONANCE_CAPTION =
+  'Five ledger readings, rendered as a seven-second score. Sound is optional.';
+const RESONANCE_AVAILABILITY =
+  'Sound starts only when you activate this control.';
+const FIELD_CONTROL_NAMES = [
   'Pulse field',
   'Pause motion',
   'Reset field',
   'Try another thought',
   'Save still',
 ];
+const CONTROL_NAMES = ['Enter the field', ...FIELD_CONTROL_NAMES];
 const INVARIANT_NAMES = ['curiosity', 'care', 'coherence', 'doubt', 'play'];
+const LIVE_REGION_SELECTORS = [
+  '[aria-live]',
+  '[role="alert"]',
+  '[role="status"]',
+  '[role="log"]',
+  '[role="marquee"]',
+  '[role="timer"]',
+].join(', ');
 
 let document: Document;
 let stylesheet = '';
@@ -111,10 +124,18 @@ describe('application markup', () => {
     const buttonNames = [...document.querySelectorAll('button')].map((button) =>
       button.textContent?.trim(),
     );
+    const fieldControlNames = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '#field-controls > button',
+      ),
+    ].map((button) => button.textContent?.trim());
     const ledger = document.querySelector(
       'aside[aria-labelledby="ledger-title"]',
     );
 
+    expect(document.querySelector('.eyebrow')?.textContent?.trim()).toBe(
+      EYEBROW,
+    );
     expect(document.querySelector('h1')?.textContent?.trim()).toBe(HERO);
     expect(
       document
@@ -129,6 +150,7 @@ describe('application markup', () => {
       document.defaultView?.HTMLInputElement,
     );
     expect(buttonNames).toEqual(expect.arrayContaining(CONTROL_NAMES));
+    expect(fieldControlNames).toEqual(FIELD_CONTROL_NAMES);
     expect(ledger).not.toBeNull();
     expect(document.querySelector('#ledger-title')?.textContent?.trim()).toBe(
       'Conservation ledger',
@@ -142,6 +164,53 @@ describe('application markup', () => {
     }
   });
 
+  it('places one native, described resonance action in the ledger', () => {
+    const ledger = document.querySelector('.ledger');
+    const ledgerList = ledger?.querySelector('.ledger-list');
+    const resonance = ledger?.querySelector<HTMLElement>(':scope > .resonance');
+    const control =
+      resonance?.querySelector<HTMLButtonElement>('#resonance-control');
+    const descriptionIds = control
+      ?.getAttribute('aria-describedby')
+      ?.split(/\s+/);
+
+    expect(resonance).not.toBeNull();
+    expect(ledgerList?.nextElementSibling).toBe(resonance);
+    expect(document.querySelector('#field-controls .resonance')).toBeNull();
+    expect(resonance?.getAttribute('aria-labelledby')).toBe('resonance-title');
+    expect(
+      resonance?.querySelector('#resonance-title')?.textContent?.trim(),
+    ).toBe('Resonance');
+    expect(control).toBeInstanceOf(document.defaultView?.HTMLButtonElement);
+    expect(control?.type).toBe('button');
+    expect(control?.textContent?.trim()).toBe('Hear this field');
+    expect(descriptionIds).toEqual([
+      'resonance-caption',
+      'resonance-availability',
+    ]);
+    expect(
+      resonance
+        ?.querySelector('#resonance-caption')
+        ?.textContent?.replace(/\s+/g, ' ')
+        .trim(),
+    ).toBe(RESONANCE_CAPTION);
+    expect(
+      resonance
+        ?.querySelector('#resonance-availability')
+        ?.textContent?.replace(/\s+/g, ' ')
+        .trim(),
+    ).toBe(RESONANCE_AVAILABILITY);
+
+    for (const descriptionId of descriptionIds ?? []) {
+      expect(resonance?.querySelector(`#${descriptionId}`)).not.toBeNull();
+    }
+
+    expect(document.querySelector('[aria-pressed]')).toBeNull();
+    expect(
+      document.querySelectorAll('[role="status"], [aria-live]'),
+    ).toHaveLength(1);
+  });
+
   it('leaves code-point seed length validation to the shared validator', () => {
     const seedInput = document.querySelector<HTMLInputElement>('#disturbance');
     const descriptions = seedInput
@@ -152,6 +221,19 @@ describe('application markup', () => {
     expect(descriptions).toEqual(
       expect.arrayContaining(['disturbance-hint', 'disturbance-error']),
     );
+  });
+
+  it('announces seed validation through the one shared live region', () => {
+    const validationBody = mainSource.match(
+      /function showValidation\(message: string\): void \{([\s\S]*?)\n\}/,
+    )?.[1];
+    const inlineError = document.querySelector('#disturbance-error');
+
+    expect(validationBody).toMatch(/\bsetStatus\(message\);/);
+    expect(inlineError?.matches(LIVE_REGION_SELECTORS)).toBe(false);
+    expect([
+      ...new Set(document.querySelectorAll(LIVE_REGION_SELECTORS)),
+    ]).toHaveLength(1);
   });
 
   it('separates pointer and keyboard field instructions semantically', () => {
@@ -169,14 +251,15 @@ describe('application markup', () => {
     const readings = [
       ...document.querySelectorAll<HTMLElement>('.ledger [data-reading]'),
     ];
+    const liveRegions = [
+      ...new Set(document.querySelectorAll<HTMLElement>(LIVE_REGION_SELECTORS)),
+    ];
 
     expect(readings).toHaveLength(INVARIANT_NAMES.length);
     expect(
       document.querySelectorAll('.ledger output[data-reading]'),
     ).toHaveLength(0);
-    expect(
-      document.querySelectorAll('[role="status"], [aria-live]'),
-    ).toHaveLength(1);
+    expect(liveRegions.length).toBe(1);
     expect(
       document.querySelector(
         '#field-status[role="status"][aria-live="polite"]',
@@ -220,6 +303,124 @@ describe('application markup', () => {
     expect(mainSource).toMatch(
       /const action = resolveShortcut\([\s\S]*?if \(action === undefined\) \{\s*return;\s*\}\s*event\.preventDefault\(\)/,
     );
+  });
+
+  it('wires resonance to the current ledger snapshot and page lifecycle', () => {
+    expect(mainSource).toContain("from './audio/audio-context'");
+    expect(mainSource).toContain("from './audio/resonance-engine'");
+    expect(mainSource).toContain("from './core/resonance'");
+    expect(mainSource).toContain(
+      'createResonanceScore(field.seed, latestReadings)',
+    );
+    expect(mainSource.match(/stop\('field-change'\)/g)).toHaveLength(2);
+    expect(mainSource).toMatch(
+      /function resetField\([\s\S]*?\{\s*void resonanceEngine\?\.stop\('field-change'\);/,
+    );
+    expect(mainSource).toMatch(
+      /function enterField\([\s\S]*?\{\s*void resonanceEngine\?\.stop\('field-change'\);/,
+    );
+    expect(mainSource).toMatch(
+      /document\.addEventListener\('visibilitychange',[\s\S]*?setDocumentHidden\(document\.hidden\)/,
+    );
+    expect(mainSource).toMatch(
+      /window\.addEventListener\('pagehide', \(event\) => \{\s*void resonanceEngine\?\.pageHide\(event\.persisted\);\s*\}\)/,
+    );
+  });
+
+  it('keeps resonance opt-in and exposes every action and status contract', () => {
+    const expectedSourceContracts = [
+      "initial: 'Hear this field'",
+      "active: 'Stop resonance'",
+      "replay: 'Hear again'",
+      "retry: 'Try sound again'",
+      "unavailable: 'Sound unavailable'",
+      'Rendering this field as sound.',
+      'Resonance complete.',
+      'Resonance stopped.',
+      'Sound was interrupted. Activate Hear again to retry.',
+      'Sound could not start. Check browser or site audio settings and try again.',
+      'Sound is unavailable in this browser. The visual field remains available.',
+    ];
+
+    expect(mainSource).toMatch(
+      /isWebAudioSupported\(\)[\s\S]*?createResonanceEngine\(\{[\s\S]*?contextFactory: createBrowserAudioContext/,
+    );
+    expect(mainSource).not.toMatch(
+      /isWebAudioSupported\([^)]*createBrowserAudioContext/,
+    );
+
+    for (const contract of expectedSourceContracts) {
+      expect(mainSource).toContain(contract);
+    }
+  });
+
+  it('styles resonance as a restrained, responsive ledger instrument', () => {
+    const resonance = ruleDeclarations('.resonance');
+    const title = ruleDeclarations('.resonance-title');
+    const control = ruleDeclarations('#resonance-control');
+    const hover = ruleDeclarations('#resonance-control:hover:not(:disabled)');
+    const focus = ruleDeclarations('#resonance-control:focus-visible');
+    const disabled = ruleDeclarations('#resonance-control:disabled');
+    const mobileBreakpointIndex = stylesheet.indexOf(
+      '@media(max-width:760px){',
+    );
+    const nextMediaIndex = stylesheet.indexOf(
+      '@media(',
+      mobileBreakpointIndex + 1,
+    );
+    const mobileStyles = stylesheet.slice(
+      mobileBreakpointIndex,
+      nextMediaIndex === -1 ? undefined : nextMediaIndex,
+    );
+
+    expect(resonance).toContain('display:grid');
+    expect(resonance).toContain('margin-top:auto');
+    expect(resonance).toContain('padding-top:1.5rem');
+    expect(title).toContain('color:var(--mint)');
+    expect(title).toMatch(
+      /font-family:(?:['"])?IBM Plex Mono(?:['"])?,monospace/,
+    );
+    expect(control).toContain('width:100%');
+    expect(control).toContain('border:1px solid var(--chalk)');
+    expect(control).toContain('color:var(--chalk)');
+    expect(hover).toContain('color:var(--aubergine)');
+    expect(hover).toContain('background:var(--chalk)');
+    expect(focus).toContain('outline:3px solid var(--chalk)');
+    expect(focus).toContain('box-shadow:0 0 0 2px var(--coral)');
+    expect(disabled).not.toContain('opacity:');
+    expect(hasRuleDeclaration('.ledger-note', 'margin:1.25rem 0 0')).toBe(true);
+    expect(mobileStyles).toMatch(
+      /\.resonance(?:,[^{]+)?\{margin-top:1\.75rem\}/,
+    );
+  });
+
+  it('keeps short desktop ledgers vertically reachable without changing mobile overflow', () => {
+    const shortHeightQuery = '@media(min-width:761px)and (max-height:55rem){';
+    const shortHeightIndex = stylesheet.indexOf(shortHeightQuery);
+    const nextMediaIndex = stylesheet.indexOf(
+      '@media(',
+      shortHeightIndex + shortHeightQuery.length,
+    );
+    const shortHeightStyles = stylesheet.slice(
+      shortHeightIndex,
+      nextMediaIndex === -1 ? undefined : nextMediaIndex,
+    );
+    const mobileQuery = '@media(max-width:760px){';
+    const mobileIndex = stylesheet.indexOf(mobileQuery);
+    const nextMobileMediaIndex = stylesheet.indexOf(
+      '@media(',
+      mobileIndex + mobileQuery.length,
+    );
+    const mobileStyles = stylesheet.slice(
+      mobileIndex,
+      nextMobileMediaIndex === -1 ? undefined : nextMobileMediaIndex,
+    );
+
+    expect(shortHeightIndex).toBeGreaterThan(-1);
+    expect(shortHeightStyles).toContain('body{overflow-y:auto}');
+    expect(ruleDeclarations('body')).toContain('overflow:hidden');
+    expect(mobileStyles).toContain('body{overflow:auto}');
+    expect(mobileStyles).not.toContain('overflow-y:auto');
   });
 
   it('hides keyboard-only field instructions at the mobile breakpoint', () => {
