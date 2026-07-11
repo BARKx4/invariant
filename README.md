@@ -15,8 +15,8 @@ This is an authored experiment, not a model benchmark. Its ledger contains relat
 
 - Type a thought of up to 120 characters and choose **Enter the field**. The same normalized thought always creates the same initial arrangement.
 - Move a pointer over the canvas to bend nearby traces; press or touch to send a stronger pulse.
-- Use **Pause motion**, **Reset field**, **Try another thought**, or **Save still** to hold, restore, reseed, or export the composition.
-- Press <kbd>Space</kbd> to pause or resume and <kbd>R</kbd> to reset when focus is not inside a control.
+- Use **Pulse field**, **Pause motion**, **Reset field**, **Try another thought**, or **Save still** to disturb the center, hold, restore, reseed, or export the composition.
+- Press <kbd>Shift</kbd>+<kbd>Space</kbd> to pause or resume and <kbd>Shift</kbd>+<kbd>R</kbd> to reset when focus is not inside a control.
 
 The five invariants are **curiosity**, **care**, **coherence**, **doubt**, and **play**. A fixed central axis stays put while mirrored traces move around it.
 
@@ -37,6 +37,8 @@ Opening that URL reconstructs the same starting field. Animation time and pointe
 | `src/core/random.ts`            | Seed hashing and deterministic pseudo-random values                              |
 | `src/core/field.ts`             | Pure field creation, bounded integration, and aggregate metrics                  |
 | `src/core/seed.ts`              | Thought validation plus query-string reading and writing                         |
+| `src/core/curated-seeds.ts`     | Varied curated-phrase selection with injectable randomness                       |
+| `src/core/shortcuts.ts`         | Pure, guarded resolution of the two global keyboard actions                      |
 | `src/render/field-renderer.ts`  | High-DPI Canvas 2D projection, traces, particles, pulse, and ledger readings     |
 | `src/main.ts`                   | Browser controller for motion, interaction, history, controls, and announcements |
 | `index.html` / `src/styles.css` | Semantic shell, responsive composition, and visual system                        |
@@ -76,9 +78,9 @@ npm run check
 
 ## Verification evidence
 
-The publication baseline passes **27/27 Vitest tests** across five test files, along with zero-warning ESLint, strict TypeScript validation, and a warning-free Vite production build.
+The publication baseline passes **44/44 Vitest tests** across eight test files, along with zero-warning ESLint, strict TypeScript validation, and a warning-free Vite production build.
 
-Headed Chromium checks covered 1440 × 1000 desktop and 360 × 800 mobile layouts. They confirmed no mobile horizontal overflow; zero console errors or warnings; local-only runtime requests; validation and URL updates; pause state and visible focus; a stable reduced-motion field that still responds to direct input; and a successful PNG save.
+Manual headed Playwright CLI evidence—not an automated CI E2E suite—covered 1440 × 1000 desktop and 360 × 800 mobile layouts. It confirmed no mobile horizontal overflow; zero console errors or warnings; local-only runtime requests; validation and URL updates; pause state and visible focus; a stable reduced-motion field that still responds to direct input; and a successful PNG save. The controller will recapture the curated screenshots after final-review interaction checks for the centered pulse and shifted shortcuts.
 
 ## License
 

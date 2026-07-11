@@ -6,7 +6,7 @@
 
 **Architecture:** A pure TypeScript simulation owns deterministic state and metrics. Canvas rendering, URL state, and DOM coordination remain separate consumers so behavior can be unit-tested without a browser and visually exercised in a real browser.
 
-**Tech Stack:** TypeScript 5, Vite 7, Vitest 3, Canvas 2D, Playwright, ESLint 9, Prettier 3.
+**Tech Stack:** TypeScript 5, Vite 7, Vitest 3, Canvas 2D, headed Playwright CLI, ESLint 9, Prettier 3.
 
 ## Global Constraints
 
@@ -75,18 +75,20 @@
 
 **Files:**
 
-- Create: `playwright.config.ts`, `tests/browser/invariant.spec.ts`
 - Modify: `src/main.ts`, `src/styles.css` as evidence requires.
+- Record: `.superpowers/sdd/task-4-report.md`
 
 **Interfaces:**
 
 - Consumes: built application and accessible names.
-- Produces: verified desktop and mobile experiences plus screenshot artifacts ignored by git.
+- Produces: headed desktop and mobile interaction evidence plus screenshot artifacts ignored by git.
 
-- [ ] Write browser tests for loading, seed submission, URL update, pause state, validation error, and mobile overflow.
-- [ ] Run the suite and confirm meaningful failures before any corresponding fixes.
-- [ ] Start the app, capture desktop and mobile screenshots, and inspect them visually.
-- [ ] Fix only issues supported by browser output or visual inspection; rerun tests after each fix.
+- [ ] Read the local Playwright skill and use its CLI-first headed workflow; do not add `@playwright/test` dependencies, configuration, or specs unless the user explicitly asks.
+- [ ] Start the app and use headed Playwright CLI sessions to capture desktop and mobile snapshots and inspect them visually.
+- [ ] Exercise loading, seed submission, URL update, pause state, validation error, keyboard focus, reduced motion, save-image behavior, console output, runtime requests, and mobile overflow.
+- [ ] Record exact viewport, interaction, console, network, overflow, and screenshot evidence in `.superpowers/sdd/task-4-report.md`.
+- [ ] For every issue supported by browser evidence, write a focused failing Vitest regression first, capture RED, then implement the smallest fix and capture GREEN.
+- [ ] Rerun the affected checks after each fix and leave CLI/browser artifacts ignored rather than staged.
 
 ### Task 5: Repository publication
 

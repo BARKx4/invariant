@@ -32,6 +32,54 @@ describe('field engine', () => {
     );
   });
 
+  it('pins the canonical initial field fixture for the default phrase', () => {
+    const fixture = createField('make a home for uncertainty', 3).particles.map(
+      (particle) => ({
+        id: particle.id,
+        x: particle.x.toFixed(12),
+        y: particle.y.toFixed(12),
+        vx: particle.vx.toFixed(12),
+        vy: particle.vy.toFixed(12),
+        orbitRadius: particle.orbitRadius.toFixed(12),
+        phase: particle.phase.toFixed(12),
+        invariant: particle.invariant,
+      }),
+    );
+
+    expect(fixture).toEqual([
+      {
+        id: 0,
+        x: '-0.048315171145',
+        y: '0.343920601761',
+        vx: '-0.168030116191',
+        vy: '-0.023605459457',
+        orbitRadius: '0.347297762847',
+        phase: '1.710366446005',
+        invariant: 0,
+      },
+      {
+        id: 1,
+        x: '0.230570123106',
+        y: '0.009199582141',
+        vx: '0.007721169389',
+        vy: '-0.193516504271',
+        orbitRadius: '0.230753578478',
+        phase: '0.039878128650',
+        invariant: 1,
+      },
+      {
+        id: 2,
+        x: '0.133840637754',
+        y: '0.359395931663',
+        vx: '-0.112115023803',
+        vy: '0.041752131745',
+        orbitRadius: '0.383508477104',
+        phase: '1.214303162635',
+        invariant: 2,
+      },
+    ]);
+  });
+
   it('remains finite through 1,000 integration steps', () => {
     let state = createField('coherence under pressure', 64);
 

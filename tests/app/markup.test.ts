@@ -9,9 +9,10 @@ const HERO = 'A self-portrait made of what survives change.';
 const PREMISE =
   'Give me a thought. I’ll turn it into motion and keep five things in view: curiosity, care, coherence, doubt, and play.';
 const POINTER_HINTS = 'Move to bend · press to pulse';
-const KEYBOARD_HINTS = 'Space to pause · R to reset';
+const KEYBOARD_HINTS = 'Shift+Space to pause · Shift+R to reset';
 const CONTROL_NAMES = [
   'Enter the field',
+  'Pulse field',
   'Pause motion',
   'Reset field',
   'Try another thought',
@@ -21,7 +22,53 @@ const INVARIANT_NAMES = ['curiosity', 'care', 'coherence', 'doubt', 'play'];
 
 let document: Document;
 let stylesheet = '';
+let mainSource = '';
 let productionEmptyOutDir: boolean | null | undefined;
+
+function ruleDeclarations(selector: string): string {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const declarations = stylesheet.match(
+    new RegExp(`${escapedSelector}\\{([^}]*)\\}`),
+  )?.[1];
+
+  if (declarations === undefined) {
+    throw new Error(`Compiled stylesheet is missing ${selector}.`);
+  }
+
+  return declarations;
+}
+
+function hasRuleDeclaration(selector: string, declaration: string): boolean {
+  const escape = (value: string) =>
+    value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  return new RegExp(`${escape(selector)}\\{[^}]*${escape(declaration)}`).test(
+    stylesheet,
+  );
+}
+
+function relativeLuminance(hex: string): number {
+  const channels = [1, 3, 5].map((offset) => {
+    const channel = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+
+    return channel <= 0.04045
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+
+  return (
+    (channels[0] ?? 0) * 0.2126 +
+    (channels[1] ?? 0) * 0.7152 +
+    (channels[2] ?? 0) * 0.0722
+  );
+}
+
+function contrastRatio(first: string, second: string): number {
+  const lighter = Math.max(relativeLuminance(first), relativeLuminance(second));
+  const darker = Math.min(relativeLuminance(first), relativeLuminance(second));
+
+  return (lighter + 0.05) / (darker + 0.05);
+}
 
 beforeAll(async () => {
   await build({
@@ -40,6 +87,7 @@ beforeAll(async () => {
   ).toBe(true);
 
   document = new JSDOM(readFileSync(indexPath, 'utf8')).window.document;
+  mainSource = readFileSync(resolve(process.cwd(), 'src', 'main.ts'), 'utf8');
   productionEmptyOutDir = productionConfig.build.emptyOutDir;
 
   const stylesheetHref = document
@@ -117,6 +165,63 @@ describe('application markup', () => {
     ).toContain(KEYBOARD_HINTS);
   });
 
+  it('keeps ledger readings out of live-region semantics', () => {
+    const readings = [
+      ...document.querySelectorAll<HTMLElement>('.ledger [data-reading]'),
+    ];
+
+    expect(readings).toHaveLength(INVARIANT_NAMES.length);
+    expect(
+      document.querySelectorAll('.ledger output[data-reading]'),
+    ).toHaveLength(0);
+    expect(
+      document.querySelectorAll('[role="status"], [aria-live]'),
+    ).toHaveLength(1);
+    expect(
+      document.querySelector(
+        '#field-status[role="status"][aria-live="polite"]',
+      ),
+    ).not.toBeNull();
+
+    for (const reading of readings) {
+      expect(reading.tagName).toBe('SPAN');
+      expect(reading.textContent?.trim()).toBe('00');
+      expect(reading.getAttribute('aria-label')).toMatch(
+        /relative field reading$/i,
+      );
+      expect(
+        reading.closest('output, [role="status"], [aria-live]'),
+      ).toBeNull();
+    }
+  });
+
+  it('exposes a real pulse action without mixed toggle semantics', () => {
+    const pulseButton =
+      document.querySelector<HTMLButtonElement>('#pulse-field');
+    const motionButton =
+      document.querySelector<HTMLButtonElement>('#motion-toggle');
+
+    expect(pulseButton).toBeInstanceOf(document.defaultView?.HTMLButtonElement);
+    expect(pulseButton?.type).toBe('button');
+    expect(pulseButton?.textContent?.trim()).toBe('Pulse field');
+    expect(motionButton?.textContent?.trim()).toBe('Pause motion');
+    expect(document.querySelector('[aria-pressed]')).toBeNull();
+    expect(mainSource).not.toContain('aria-pressed');
+  });
+
+  it('wires the pulse action and pure shortcut resolver in the browser controller', () => {
+    expect(mainSource).toContain(
+      "requiredElement<HTMLButtonElement>('#pulse-field')",
+    );
+    expect(mainSource).toContain(
+      "pulseButton.addEventListener('click', pulseField)",
+    );
+    expect(mainSource).toContain("from './core/shortcuts'");
+    expect(mainSource).toMatch(
+      /const action = resolveShortcut\([\s\S]*?if \(action === undefined\) \{\s*return;\s*\}\s*event\.preventDefault\(\)/,
+    );
+  });
+
   it('hides keyboard-only field instructions at the mobile breakpoint', () => {
     const mobileBreakpointIndex = stylesheet.indexOf(
       '@media(max-width:760px){',
@@ -132,6 +237,44 @@ describe('application markup', () => {
 
     expect(mobileBreakpointIndex).toBeGreaterThan(-1);
     expect(mobileStyles).toContain('.keyboard-hints{display:none}');
+    expect(ruleDeclarations('.field-controls #pulse-field')).toMatch(
+      /grid-column:1\s*\/\s*-1/,
+    );
+  });
+
+  it('uses the passing aubergine text and focus contracts in built CSS', () => {
+    const palette = ruleDeclarations(':root');
+    const aubergineTextSelectors = [
+      '.eyebrow',
+      '.disturbance-entry input[aria-invalid=true]',
+      '.disturbance-hint',
+      '.disturbance-error',
+      '.axis-key',
+      '.axis-key span:first-child',
+      '.field-instructions',
+    ];
+
+    expect(palette).toMatch(/--vellum:\s*#ded9f7/);
+    expect(palette).toMatch(/--aubergine:\s*#28243d/);
+    expect(palette).toMatch(/--coral:\s*#f26b5e/);
+    expect(palette).toMatch(/--mint:\s*#4fb7a8/);
+    expect(palette).toMatch(/--amber:\s*#e5b84b/);
+    expect(palette).toMatch(/--chalk:\s*#f7f3ea/);
+
+    expect(contrastRatio('#28243D', '#DED9F7')).toBeGreaterThanOrEqual(4.5);
+
+    for (const selector of aubergineTextSelectors) {
+      expect(hasRuleDeclaration(selector, 'color:var(--aubergine)')).toBe(true);
+    }
+
+    const globalFocus = ruleDeclarations(
+      'button:focus-visible,input:focus-visible,a:focus-visible',
+    );
+
+    expect(globalFocus).toContain('outline:3px solid var(--aubergine)');
+    expect(globalFocus).toContain('outline-offset:3px');
+    expect(globalFocus).toContain('box-shadow:0 0 0 2px var(--chalk)');
+    expect(contrastRatio('#28243D', '#DED9F7')).toBeGreaterThanOrEqual(3);
   });
 
   it('keeps the final disturbance focus rule visible and unambiguous', () => {

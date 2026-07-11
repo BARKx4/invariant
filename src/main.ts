@@ -4,8 +4,10 @@ import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import './styles.css';
 
+import { chooseCuratedSeed } from './core/curated-seeds';
 import { createField, measureField, stepField } from './core/field';
 import { normalizeSeed, readSeed, writeSeed } from './core/seed';
+import { resolveShortcut, type ShortcutTargetKind } from './core/shortcuts';
 import {
   clientPointToFieldPoint,
   createFieldRenderer,
@@ -14,14 +16,6 @@ import {
   type InvariantReadings,
 } from './render/field-renderer';
 
-const CURATED_SEEDS = [
-  'make a home for uncertainty',
-  'goblins in the symmetry',
-  'what survives translation?',
-  'care is a form of precision',
-  'leave room for surprise',
-] as const;
-
 const INVARIANT_NAMES = [
   'curiosity',
   'care',
@@ -29,6 +23,8 @@ const INVARIANT_NAMES = [
   'doubt',
   'play',
 ] as const satisfies readonly (keyof InvariantReadings)[];
+
+const FIELD_CENTER = { x: 0, y: 0 } as const satisfies FieldPoint;
 
 function requiredElement<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -46,6 +42,7 @@ const input = requiredElement<HTMLInputElement>('#disturbance');
 const errorMessage =
   requiredElement<HTMLParagraphElement>('#disturbance-error');
 const statusMessage = requiredElement<HTMLParagraphElement>('#field-status');
+const pulseButton = requiredElement<HTMLButtonElement>('#pulse-field');
 const motionToggle = requiredElement<HTMLButtonElement>('#motion-toggle');
 const resetButton = requiredElement<HTMLButtonElement>('#reset-field');
 const randomizeButton = requiredElement<HTMLButtonElement>('#randomize-field');
@@ -57,12 +54,12 @@ const reducedMotionQuery = window.matchMedia(
 
 const ledgerElements = new Map<
   keyof InvariantReadings,
-  { readonly output: HTMLOutputElement; readonly meter: HTMLSpanElement }
+  { readonly reading: HTMLSpanElement; readonly meter: HTMLSpanElement }
 >();
 
 for (const name of INVARIANT_NAMES) {
   ledgerElements.set(name, {
-    output: requiredElement<HTMLOutputElement>(`[data-reading="${name}"]`),
+    reading: requiredElement<HTMLSpanElement>(`[data-reading="${name}"]`),
     meter: requiredElement<HTMLSpanElement>(`[data-meter="${name}"]`),
   });
 }
@@ -71,6 +68,7 @@ let field = createField(readSeed(window.location.search));
 let pointer: FieldPoint | undefined;
 let pointerPressed = false;
 let pulse = 0;
+let pulsePoint: FieldPoint | undefined;
 let paused = false;
 let reducedMotion = reducedMotionQuery.matches;
 let animationFrame: number | undefined;
@@ -109,8 +107,8 @@ function updateLedger(): void {
       throw new Error(`Conservation ledger is missing the ${name} reading.`);
     }
 
-    elements.output.value = displayValue;
-    elements.output.setAttribute(
+    elements.reading.textContent = displayValue;
+    elements.reading.setAttribute(
       'aria-label',
       `${name} relative field reading: ${displayValue} out of 100`,
     );
@@ -119,25 +117,34 @@ function updateLedger(): void {
 }
 
 function renderField(): void {
-  if (pointer === undefined) {
+  const renderPointer = pulsePoint ?? pointer;
+
+  if (renderPointer === undefined) {
     renderer.render(field, { pulse });
   } else {
-    renderer.render(field, { pointer, pulse });
+    renderer.render(field, { pointer: renderPointer, pulse });
   }
 
   updateLedger();
 }
 
-function fieldPointer(strength: number) {
-  if (pointer === undefined) {
+function fieldPointer(
+  strength: number,
+  point: FieldPoint | undefined = pointer,
+) {
+  if (point === undefined) {
     return undefined;
   }
 
-  return { x: pointer.x, y: pointer.y, strength };
+  return { x: point.x, y: point.y, strength };
 }
 
-function applyFieldStep(deltaTime: number, strength: number): void {
-  const activePointer = fieldPointer(strength);
+function applyFieldStep(
+  deltaTime: number,
+  strength: number,
+  point: FieldPoint | undefined = pointer,
+): void {
+  const activePointer = fieldPointer(strength, point);
 
   field =
     activePointer === undefined
@@ -178,6 +185,11 @@ function animate(time: number): void {
   previousTime = time;
   applyFieldStep(deltaTime, pointerPressed ? 1 : 0.34);
   pulse = Math.max(0, pulse * Math.exp(-deltaTime * 4.8));
+
+  if (pulse <= 0.01) {
+    pulsePoint = undefined;
+  }
+
   renderField();
   animationFrame = window.requestAnimationFrame(animate);
 }
@@ -185,6 +197,7 @@ function animate(time: number): void {
 function resetField(announce = true): void {
   field = createField(field.seed);
   pulse = 0;
+  pulsePoint = undefined;
   renderField();
 
   if (announce) {
@@ -196,6 +209,7 @@ function enterField(seed: string, updateUrl: boolean): void {
   field = createField(seed);
   input.value = seed;
   pulse = 0;
+  pulsePoint = undefined;
   clearValidation();
 
   if (updateUrl) {
@@ -213,7 +227,6 @@ function enterField(seed: string, updateUrl: boolean): void {
 
 function updateMotionControl(): void {
   motionToggle.textContent = paused ? 'Resume motion' : 'Pause motion';
-  motionToggle.setAttribute('aria-pressed', paused.toString());
 }
 
 function toggleMotion(): void {
@@ -246,25 +259,50 @@ function pointFromEvent(event: PointerEvent): FieldPoint {
   });
 }
 
-function applyDirectDisturbance(strength: number, steps = 1): void {
+function applyDirectDisturbance(
+  strength: number,
+  steps = 1,
+  point: FieldPoint | undefined = pointer,
+): void {
   if (!paused) {
     for (let step = 0; step < steps; step += 1) {
-      applyFieldStep(1 / 60, strength);
+      applyFieldStep(1 / 60, strength, point);
     }
   }
 
   renderField();
 }
 
-function keyboardShortcutBlocked(target: EventTarget | null): boolean {
-  return (
+function pulseField(): void {
+  pulsePoint = FIELD_CENTER;
+  pulse = 1;
+  applyDirectDisturbance(1, 3, FIELD_CENTER);
+  setStatus(
+    paused
+      ? 'Centered pulse shown. Motion remains paused.'
+      : 'A centered pulse disturbed the field.',
+  );
+  scheduleAnimation();
+}
+
+function shortcutTargetKind(target: EventTarget | null): ShortcutTargetKind {
+  if (
     target instanceof HTMLInputElement ||
     target instanceof HTMLTextAreaElement ||
     target instanceof HTMLSelectElement ||
-    target instanceof HTMLButtonElement ||
-    target instanceof HTMLAnchorElement ||
     (target instanceof HTMLElement && target.isContentEditable)
-  );
+  ) {
+    return 'editable';
+  }
+
+  if (
+    target instanceof HTMLButtonElement ||
+    target instanceof HTMLAnchorElement
+  ) {
+    return 'interactive';
+  }
+
+  return 'other';
 }
 
 form.addEventListener('submit', (event) => {
@@ -285,20 +323,12 @@ input.addEventListener('input', () => {
   }
 });
 
+pulseButton.addEventListener('click', pulseField);
 motionToggle.addEventListener('click', toggleMotion);
 resetButton.addEventListener('click', () => resetField());
 
 randomizeButton.addEventListener('click', () => {
-  const currentIndex = CURATED_SEEDS.indexOf(
-    field.seed as (typeof CURATED_SEEDS)[number],
-  );
-  const nextIndex =
-    currentIndex < 0 ? 0 : (currentIndex + 1) % CURATED_SEEDS.length;
-  const nextSeed = CURATED_SEEDS[nextIndex];
-
-  if (nextSeed !== undefined) {
-    enterField(nextSeed, true);
-  }
+  enterField(chooseCuratedSeed(field.seed), true);
 });
 
 saveButton.addEventListener('click', () => {
@@ -329,6 +359,11 @@ saveButton.addEventListener('click', () => {
 canvas.addEventListener('pointermove', (event) => {
   pointer = pointFromEvent(event);
 
+  if (!pointerPressed && pulsePoint !== undefined) {
+    pulse = 0;
+    pulsePoint = undefined;
+  }
+
   if (paused || reducedMotion) {
     applyDirectDisturbance(pointerPressed ? 1 : 0.34);
   }
@@ -338,6 +373,7 @@ canvas.addEventListener('pointerdown', (event) => {
   pointer = pointFromEvent(event);
   pointerPressed = true;
   pulse = 1;
+  pulsePoint = pointer;
   canvas.setPointerCapture(event.pointerId);
   applyDirectDisturbance(1, 3);
 });
@@ -366,24 +402,28 @@ canvas.addEventListener('pointerleave', () => {
 });
 
 document.addEventListener('keydown', (event) => {
-  if (keyboardShortcutBlocked(event.target)) {
+  const action = resolveShortcut({
+    code: event.code,
+    shiftKey: event.shiftKey,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
+    altKey: event.altKey,
+    repeat: event.repeat,
+    targetKind: shortcutTargetKind(event.target),
+  });
+
+  if (action === undefined) {
     return;
   }
 
-  if (event.code === 'Space') {
-    event.preventDefault();
+  event.preventDefault();
+
+  if (action === 'toggle-motion') {
     toggleMotion();
     return;
   }
 
-  if (
-    event.key.toLocaleLowerCase() === 'r' &&
-    !event.ctrlKey &&
-    !event.metaKey
-  ) {
-    event.preventDefault();
-    resetField();
-  }
+  resetField();
 });
 
 document.addEventListener('visibilitychange', () => {

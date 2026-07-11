@@ -68,7 +68,9 @@
 
         <p id="field-instructions" class="field-instructions">
           <span class="pointer-hints">Move to bend · press to pulse</span>
-          <span class="keyboard-hints">· Space to pause · R to reset</span>
+          <span class="keyboard-hints"
+            >· Shift+Space to pause · Shift+R to reset</span
+          >
         </p>
 
         <div
@@ -77,9 +79,8 @@
           role="group"
           aria-label="Field controls"
         >
-          <button id="motion-toggle" type="button" aria-pressed="false">
-            Pause motion
-          </button>
+          <button id="pulse-field" type="button">Pulse field</button>
+          <button id="motion-toggle" type="button">Pause motion</button>
           <button id="reset-field" type="button">Reset field</button>
           <button id="randomize-field" type="button">
             Try another thought
@@ -109,10 +110,10 @@
               <span data-meter="curiosity"></span>
             </span>
             <span class="ledger-reading">
-              <output
+              <span
                 data-reading="curiosity"
                 aria-label="Curiosity relative field reading"
-                >00</output
+                >00</span
               >
               <span aria-hidden="true">/100</span>
             </span>
@@ -124,10 +125,8 @@
               <span data-meter="care"></span>
             </span>
             <span class="ledger-reading">
-              <output
-                data-reading="care"
-                aria-label="Care relative field reading"
-                >00</output
+              <span data-reading="care" aria-label="Care relative field reading"
+                >00</span
               >
               <span aria-hidden="true">/100</span>
             </span>
@@ -139,10 +138,10 @@
               <span data-meter="coherence"></span>
             </span>
             <span class="ledger-reading">
-              <output
+              <span
                 data-reading="coherence"
                 aria-label="Coherence relative field reading"
-                >00</output
+                >00</span
               >
               <span aria-hidden="true">/100</span>
             </span>
@@ -154,10 +153,10 @@
               <span data-meter="doubt"></span>
             </span>
             <span class="ledger-reading">
-              <output
+              <span
                 data-reading="doubt"
                 aria-label="Doubt relative field reading"
-                >00</output
+                >00</span
               >
               <span aria-hidden="true">/100</span>
             </span>
@@ -169,10 +168,8 @@
               <span data-meter="play"></span>
             </span>
             <span class="ledger-reading">
-              <output
-                data-reading="play"
-                aria-label="Play relative field reading"
-                >00</output
+              <span data-reading="play" aria-label="Play relative field reading"
+                >00</span
               >
               <span aria-hidden="true">/100</span>
             </span>
