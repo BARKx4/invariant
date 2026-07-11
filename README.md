@@ -36,7 +36,7 @@ A small seeded pseudo-random generator creates the initial 160-particle field. S
 https://barkx4.github.io/invariant/?seed=care+is+a+form+of+precision
 ```
 
-Opening that URL reconstructs the same starting field. Animation time and pointer disturbances remain local to the current visit. The current release is entirely client-side, stores no personal data, and makes no network requests after its static assets load.
+Opening that URL reconstructs the same starting field. Animation time and pointer disturbances remain local to the current visit. The current release is entirely client-side: it sets no cookies, uses no browser storage or backend collection, and makes no network requests after its static assets load. An accepted thought is written into the URL, so it can remain in browser history or travel with a shared link; avoid entering sensitive text.
 
 ## Architecture
 
