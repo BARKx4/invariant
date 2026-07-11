@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { JSDOM } from 'jsdom';
-import { describe, expect, it } from 'vitest';
+import { build, resolveConfig } from 'vite';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 const HERO = 'A self-portrait made of what survives change.';
 const PREMISE =
@@ -22,16 +23,47 @@ const INVARIANT_NAMES = [
   'play',
 ];
 
+let document: Document;
+let stylesheet = '';
+let productionEmptyOutDir: boolean | null | undefined;
+
+beforeAll(async () => {
+  await build({
+    logLevel: 'silent',
+    build: {
+      emptyOutDir: false,
+    },
+  });
+
+  const indexPath = resolve(process.cwd(), 'dist', 'index.html');
+  const productionConfig = await resolveConfig({ logLevel: 'silent' }, 'build');
+
+  expect(
+    existsSync(indexPath),
+    'dist/index.html must be emitted by the production application build',
+  ).toBe(true);
+
+  document = new JSDOM(readFileSync(indexPath, 'utf8')).window.document;
+  productionEmptyOutDir = productionConfig.build.emptyOutDir;
+
+  const stylesheetHref = document
+    .querySelector<HTMLLinkElement>('link[rel="stylesheet"]')
+    ?.getAttribute('href');
+
+  if (stylesheetHref === null || stylesheetHref === undefined) {
+    throw new Error('The production page must link its compiled stylesheet.');
+  }
+
+  const stylesheetPath = resolve(
+    process.cwd(),
+    'dist',
+    stylesheetHref.replace(/^\//, ''),
+  );
+  stylesheet = readFileSync(stylesheetPath, 'utf8');
+});
+
 describe('application markup', () => {
   it('exposes the portrait premise, field controls, and conservation ledger', () => {
-    const indexPath = resolve(process.cwd(), 'index.html');
-
-    expect(
-      existsSync(indexPath),
-      'index.html must define the browser application shell',
-    ).toBe(true);
-
-    const document = new JSDOM(readFileSync(indexPath, 'utf8')).window.document;
     const buttonNames = [...document.querySelectorAll('button')].map((button) =>
       button.textContent?.trim(),
     );
@@ -55,5 +87,37 @@ describe('application markup', () => {
     for (const invariant of INVARIANT_NAMES) {
       expect(ledger?.textContent).toContain(invariant);
     }
+  });
+
+  it('leaves code-point seed length validation to the shared validator', () => {
+    const seedInput = document.querySelector<HTMLInputElement>('#disturbance');
+    const descriptions = seedInput
+      ?.getAttribute('aria-describedby')
+      ?.split(/\s+/);
+
+    expect(seedInput?.hasAttribute('maxlength')).toBe(false);
+    expect(descriptions).toEqual(
+      expect.arrayContaining(['disturbance-hint', 'disturbance-error']),
+    );
+  });
+
+  it('keeps the final disturbance focus rule visible and unambiguous', () => {
+    const baseRuleIndex = stylesheet.lastIndexOf('.disturbance-entry input{');
+    const focusRuleIndex = stylesheet.lastIndexOf(
+      '.disturbance-entry input:focus-visible{',
+    );
+    const focusDeclarations = stylesheet.match(
+      /\.disturbance-entry input:focus-visible\{([^}]*)\}/,
+    )?.[1];
+
+    expect(focusRuleIndex).toBeGreaterThan(baseRuleIndex);
+    expect(focusDeclarations).toContain(
+      'outline:2px solid var(--aubergine)',
+    );
+    expect(focusDeclarations).toContain('outline-offset:4px');
+  });
+
+  it('preserves existing production output during builds', () => {
+    expect(productionEmptyOutDir).toBe(false);
   });
 });
