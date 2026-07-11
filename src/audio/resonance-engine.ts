@@ -59,10 +59,17 @@ interface PendingStopOperation {
   readonly promise: Promise<void>;
   readonly resolve: () => void;
   readonly reject: (error: unknown) => void;
+  readonly claimed: Promise<void>;
+  readonly resolveClaim: () => void;
   fadeStarted: boolean;
   timer: ReturnType<typeof globalThis.setTimeout> | undefined;
   releaseDelay: (() => void) | undefined;
 }
+
+type PendingSuspendOutcome =
+  | { readonly status: 'resolved' }
+  | { readonly status: 'rejected'; readonly error: unknown }
+  | { readonly status: 'claimed' };
 
 class DefaultResonanceEngine implements ResonanceEngine {
   private currentState: ResonanceEngineState = 'idle';
@@ -342,6 +349,10 @@ class DefaultResonanceEngine implements ResonanceEngine {
       resolveStop = resolve;
       rejectStop = reject;
     });
+    let resolveClaim!: () => void;
+    const claimed = new Promise<void>((resolve) => {
+      resolveClaim = resolve;
+    });
     const pendingStop: PendingStopOperation = {
       generation,
       context,
@@ -350,6 +361,8 @@ class DefaultResonanceEngine implements ResonanceEngine {
       promise,
       resolve: resolveStop,
       reject: rejectStop,
+      claimed,
+      resolveClaim,
       fadeStarted: false,
       timer: undefined,
       releaseDelay: undefined,
@@ -414,11 +427,9 @@ class DefaultResonanceEngine implements ResonanceEngine {
       return;
     }
 
-    try {
-      await this.suspendContext(context);
-    } catch (error) {
-      this.claimPendingStop();
-      await this.failCleanup(generation, context, error);
+    const suspendOutcome = await this.waitForPendingSuspend(pendingStop);
+
+    if (suspendOutcome.status === 'claimed') {
       return;
     }
 
@@ -430,8 +441,31 @@ class DefaultResonanceEngine implements ResonanceEngine {
       return;
     }
 
+    if (suspendOutcome.status === 'rejected') {
+      this.claimPendingStop();
+      await this.failCleanup(generation, context, suspendOutcome.error);
+      return;
+    }
+
     this.pendingStop = undefined;
     this.emit({ state: 'idle', reason: pendingStop.reason });
+  }
+
+  private waitForPendingSuspend(
+    pendingStop: PendingStopOperation,
+  ): Promise<PendingSuspendOutcome> {
+    const suspension = this.suspendContext(pendingStop.context).then(
+      (): PendingSuspendOutcome => ({ status: 'resolved' }),
+      (error: unknown): PendingSuspendOutcome => ({
+        status: 'rejected',
+        error,
+      }),
+    );
+    const claimed = pendingStop.claimed.then((): PendingSuspendOutcome => ({
+      status: 'claimed',
+    }));
+
+    return Promise.race([suspension, claimed]);
   }
 
   private waitForPendingStop(pendingStop: PendingStopOperation): Promise<void> {
@@ -459,6 +493,8 @@ class DefaultResonanceEngine implements ResonanceEngine {
     }
 
     this.pendingStop = undefined;
+    pendingStop.resolveClaim();
+    pendingStop.resolve();
 
     if (pendingStop.timer !== undefined) {
       globalThis.clearTimeout(pendingStop.timer);

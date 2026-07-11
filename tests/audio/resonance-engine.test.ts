@@ -99,6 +99,38 @@ class RejectingSuspendAudioContext extends FakeAudioContext {
   }
 }
 
+class FirstDeferredSuspendAudioContext extends FakeAudioContext {
+  readonly suspendError = new Error('Deferred suspend failed.');
+  private readonly firstSuspend: Promise<void>;
+  private resolveFirstSuspend!: () => void;
+  private rejectFirstSuspend!: (error: unknown) => void;
+  private suspendCount = 0;
+
+  constructor() {
+    super(0, 'running');
+    this.firstSuspend = new Promise<void>((resolve, reject) => {
+      this.resolveFirstSuspend = resolve;
+      this.rejectFirstSuspend = reject;
+    });
+  }
+
+  override suspend(): Promise<void> {
+    const suspension = super.suspend();
+    this.suspendCount += 1;
+
+    return this.suspendCount === 1 ? this.firstSuspend : suspension;
+  }
+
+  settleFirstSuspend(outcome: 'resolve' | 'reject'): void {
+    if (outcome === 'resolve') {
+      this.resolveFirstSuspend();
+      return;
+    }
+
+    this.rejectFirstSuspend(this.suspendError);
+  }
+}
+
 class QueuedSuspendEventAudioContext extends FakeAudioContext {
   private deferredResume:
     | { readonly promise: Promise<void>; readonly resolve: () => void }
@@ -144,6 +176,26 @@ class ListenerRegistrationFailureContext extends FakeAudioContext {
 afterEach(() => {
   vi.useRealTimers();
 });
+
+async function beginPendingNativeSuspend() {
+  const context = new FirstDeferredSuspendAudioContext();
+  const transitions = vi.fn();
+  const engine = createResonanceEngine({
+    contextFactory: () => context,
+    onTransition: transitions,
+  });
+  await engine.play(SCORE);
+  const stopping = engine.stop('user');
+
+  vi.advanceTimersByTime(120);
+  await Promise.resolve();
+
+  expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
+    'suspend',
+  ]);
+
+  return { context, engine, stopping, transitions };
+}
 
 describe('createResonanceEngine', () => {
   it('lazily constructs, synchronously resumes, and schedules five voices', async () => {
@@ -462,6 +514,117 @@ describe('createResonanceEngine', () => {
       ),
     ).toBe(true);
     expect(transitions).toHaveBeenCalledTimes(transitionCount);
+  });
+
+  it('settles a pending native suspend when hidden claims cleanup', async () => {
+    vi.useFakeTimers();
+
+    for (const outcome of ['resolve', 'reject'] as const) {
+      const { context, engine, stopping, transitions } =
+        await beginPendingNativeSuspend();
+      let stopSettled = false;
+      void stopping.then(() => {
+        stopSettled = true;
+      });
+
+      await engine.setDocumentHidden(true);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(stopSettled).toBe(true);
+      expect(engine.state).toBe('idle');
+      expect(transitions).toHaveBeenLastCalledWith({
+        state: 'idle',
+        reason: 'hidden',
+      });
+      expect(
+        context.createdNodes.every(
+          ({ disconnectCalls }) => disconnectCalls.length === 1,
+        ),
+      ).toBe(true);
+      const transitionCount = transitions.mock.calls.length;
+
+      context.settleFirstSuspend(outcome);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(engine.state).toBe('idle');
+      expect(transitions).toHaveBeenCalledTimes(transitionCount);
+    }
+  });
+
+  it('settles a pending native suspend when disposal claims cleanup', async () => {
+    vi.useFakeTimers();
+
+    for (const outcome of ['resolve', 'reject'] as const) {
+      const { context, engine, stopping, transitions } =
+        await beginPendingNativeSuspend();
+      let stopSettled = false;
+      void stopping.then(() => {
+        stopSettled = true;
+      });
+
+      await engine.dispose();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(stopSettled).toBe(true);
+      expect(engine.state).toBe('disposed');
+      expect(context.lifecycleCalls.map(({ operation }) => operation)).toEqual([
+        'suspend',
+        'close',
+      ]);
+      expect(
+        context.createdNodes.every(
+          ({ disconnectCalls }) => disconnectCalls.length === 1,
+        ),
+      ).toBe(true);
+      const transitionCount = transitions.mock.calls.length;
+
+      context.settleFirstSuspend(outcome);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(engine.state).toBe('disposed');
+      expect(transitions).toHaveBeenCalledTimes(transitionCount);
+    }
+  });
+
+  it('settles a pending native suspend when interruption claims cleanup', async () => {
+    vi.useFakeTimers();
+
+    for (const outcome of ['resolve', 'reject'] as const) {
+      const { context, engine, stopping, transitions } =
+        await beginPendingNativeSuspend();
+      let stopSettled = false;
+      void stopping.then(() => {
+        stopSettled = true;
+      });
+
+      context.emitStateChange('interrupted');
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(stopSettled).toBe(true);
+      expect(engine.state).toBe('idle');
+      expect(transitions).toHaveBeenLastCalledWith({
+        state: 'idle',
+        reason: 'interrupted',
+      });
+      expect(
+        context.createdNodes.every(
+          ({ disconnectCalls }) => disconnectCalls.length === 1,
+        ),
+      ).toBe(true);
+      const transitionCount = transitions.mock.calls.length;
+
+      context.settleFirstSuspend(outcome);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(engine.state).toBe('idle');
+      expect(transitions).toHaveBeenCalledTimes(transitionCount);
+    }
   });
 
   it('cancels a pending resume without allowing its stale continuation to play', async () => {
